@@ -1,8 +1,7 @@
 # Workflow — which entry, when
 
 Both entries are documented on their own elsewhere ([FEATURES/](FEATURES/README.md)).
-This is the different question: with the two of them in the menu, how do you actually
-choose.
+This page shows when to choose which of the two.
 
 ## Default to *current instance*
 
