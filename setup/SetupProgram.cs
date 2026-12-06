@@ -43,7 +43,7 @@ namespace OpenInNvimSetup
             Directory.CreateDirectory(dir);
             Fs.RemoveLeftovers(dir);
 
-            // 1) Files. The uninstaller goes first-class next to the launcher.
+            // 1) Files. The uninstaller goes right next to the launcher.
             Res.Extract(Product.ExeName, Path.Combine(dir, Product.ExeName));
             Res.Extract(Product.UninstallerName, Path.Combine(dir, Product.UninstallerName));
             Res.Extract(Product.NewIcon, Path.Combine(dir, Product.NewIcon));
