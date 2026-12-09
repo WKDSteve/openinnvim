@@ -3,3 +3,6 @@ obj/
 publish/
 *.user
 dist/
+
+# Agent worktrees (marksman reads only .gitignore)
+.claude/worktrees/
