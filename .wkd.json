@@ -1,7 +1,7 @@
 {
   "$schema": "https://wkdsteve.github.io/wkd/schema/wkd-profile.v1.json",
   "version": 1,
-  "order": ["tiles", "install", "docs"],
+  "order": ["shots", "tiles", "install", "docs"],
   "tiles": ["version", "features", "platforms", "tech", "updated"],
   "head": {
     "statusNote": false
