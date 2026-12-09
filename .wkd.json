@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wkdsteve.github.io/wkd/schema/wkd-profile.v1.json",
+  "version": 1,
+  "order": ["tiles", "install", "docs"],
+  "tiles": ["version", "features", "platforms", "tech", "updated"],
+  "head": {
+    "statusNote": false
+  },
+  "docs": {
+    "exclude": ["BINDINGS.md", "CONTRIBUTING.md", "README.md", "WORKFLOW.md", "LIVE-TESTS.md", "REVIEW-*"],
+    "first": ["quickstart.md", "what-you-get.md"]
+  },
+  "commits": {
+    "limit": 5
+  }
+}
