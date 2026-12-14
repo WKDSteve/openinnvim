@@ -12,10 +12,13 @@
 # the command after `-e`), else in the first terminal found; on macOS without one, in Terminal.app.
 #
 # Every path is passed as an argument of its own, never inside a string a shell reads: a name with spaces, quotes, `$`
-# or backticks reaches Neovim as it is (tests/unix/open-in-nvim.test.sh). `--` ends the options, so a file named
-# `-x` stays a file. OPENINNVIM_NVIM names the nvim program (default `nvim`; the test hands in a fake).
+# or backticks reaches Neovim as it is (tests/unix/open-in-nvim.test.sh). Every path is made absolute first: the running
+# Neovim would read a relative one against its own working directory, and an absolute path never starts with `-`, so
+# a file named `-x` stays a file without `--` (which `--remote` would hand to `:drop` as a file named `--`).
+# OPENINNVIM_NVIM names the nvim program (default `nvim`; the test hands in a fake).
 
 set -u
+set -f # no globbing of the socket list below
 
 nvim_bin=${OPENINNVIM_NVIM:-nvim}
 
@@ -23,6 +26,19 @@ if [ "$#" -eq 0 ]; then
   echo "open-in-nvim: no file given" >&2
   exit 2
 fi
+
+# Every path absolute, in place: shift out the first argument and append its absolute form, once per argument.
+here=$(pwd -P)
+count=$#
+while [ "$count" -gt 0 ]; do
+  case $1 in
+    /*) path=$1 ;;
+    *) path="$here/$1" ;;
+  esac
+  shift
+  set -- "$@" "$path"
+  count=$((count - 1))
+done
 
 # Whether Neovim answers on the address $1.
 answers() {
@@ -34,7 +50,9 @@ own_sockets() {
   for dir in ${XDG_RUNTIME_DIR:+"$XDG_RUNTIME_DIR"} "${TMPDIR:-/tmp}"; do
     [ -d "$dir" ] || continue
     # nvim 0.9+: <dir>/nvim.<user>/<random>/nvim.<pid>.0; older: <dir>/nvim<random>/0
+    set +f
     ls -t "$dir"/nvim.*/*/nvim.*.0 "$dir"/nvim*/0 2>/dev/null
+    set -f
   done
 }
 
@@ -64,7 +82,7 @@ if [ -z "$server" ]; then
 fi
 
 if [ -n "$server" ]; then
-  exec "$nvim_bin" --server "$server" --remote -- "$@"
+  exec "$nvim_bin" --server "$server" --remote "$@"
 fi
 
 # No Neovim runs: a new one in a terminal.

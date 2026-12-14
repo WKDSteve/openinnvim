@@ -45,6 +45,9 @@ chmod +x "$work/nvim" "$work/term"
 # shellcheck disable=SC2016 # the $ and the backticks are the point: they must reach Neovim unexpanded
 nasty='a file with "double" and '"'single'"' quotes, $HOME, `touch pwned1` and $(touch pwned2).txt'
 dash='-x'
+# The core makes every path absolute against the directory it runs in (`pwd -P`, as here).
+abs_nasty="$(pwd -P)/$nasty"
+abs_dash="$(pwd -P)/$dash"
 run() { # the environment is given by the caller
   rm -f "$work/log"
   FAKE_LOG="$work/log" OPENINNVIM_NVIM="$work/nvim" XDG_RUNTIME_DIR="$work/none" TMPDIR="$work/none" \
@@ -55,18 +58,18 @@ run() { # the environment is given by the caller
 # 1. The address the user names, when Neovim answers on it.
 OPENINNVIM_SERVER=/run/user/1/my.sock NVIM=/run/user/1/other.sock FAKE_LIVE=/run/user/1/my.sock \
   OPENINNVIM_TERMINAL="$work/term" run
-printf '%s\n' --server /run/user/1/my.sock --remote -- "$nasty" "$dash" >"$work/want"
-check "OPENINNVIM_SERVER first; every path an argument of its own" "$work/want" "$work/log"
+printf '%s\n' --server /run/user/1/my.sock --remote "$abs_nasty" "$abs_dash" >"$work/want"
+check "OPENINNVIM_SERVER first; every path absolute and an argument of its own, no --" "$work/want" "$work/log"
 
 # 2. $NVIM (a terminal inside Neovim) when the named address does not answer.
 OPENINNVIM_SERVER=/dead NVIM=/run/user/1/inner.sock FAKE_LIVE=/run/user/1/inner.sock \
   OPENINNVIM_TERMINAL="$work/term" run
-printf '%s\n' --server /run/user/1/inner.sock --remote -- "$nasty" "$dash" >"$work/want"
+printf '%s\n' --server /run/user/1/inner.sock --remote "$abs_nasty" "$abs_dash" >"$work/want"
 check "\$NVIM when the named address is dead" "$work/want" "$work/log"
 
 # 3. No Neovim answers: a new one in the terminal the user names.
 OPENINNVIM_SERVER=/dead NVIM="" FAKE_LIVE=/nowhere OPENINNVIM_TERMINAL="$work/term" run
-printf '%s\n' -e "$work/nvim" -- "$nasty" "$dash" >"$work/want"
+printf '%s\n' -e "$work/nvim" -- "$abs_nasty" "$abs_dash" >"$work/want"
 check "no Neovim: a new one in OPENINNVIM_TERMINAL" "$work/want" "$work/log"
 
 # 4. No file: a usage error, nothing started.
@@ -102,8 +105,9 @@ if [ -n "$real" ]; then
   while [ ! -S "$sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
   target="$work/real file 'x'.txt"
   printf 'hello\n' >"$target"
-  OPENINNVIM_SERVER="" NVIM="" XDG_RUNTIME_DIR="$runtime" TMPDIR="$work/none" OPENINNVIM_TERMINAL=false \
-    sh "$core" "$target" >/dev/null 2>&1
+  # A relative name, from the folder of the file: the running Neovim has another working directory.
+  (cd "$work" && OPENINNVIM_SERVER="" NVIM="" XDG_RUNTIME_DIR="$runtime" TMPDIR="$work/none" \
+    OPENINNVIM_TERMINAL=false sh "$core" "real file 'x'.txt" >/dev/null 2>&1)
   i=0
   got=""
   while [ $i -lt 50 ]; do
@@ -112,10 +116,16 @@ if [ -n "$real" ]; then
     sleep 0.1
     i=$((i + 1))
   done
+  buffers=$(nvim --server "$sock" --remote-expr 'join(map(getbufinfo({"buflisted": 1}), "v:val.name"), "|")' 2>/dev/null)
   kill "$pid" 2>/dev/null
   # macOS: the temp folder is reached through /private
   case "$got" in
-    *"real file 'x'.txt") passed=$((passed + 1)); echo "ok   a real Neovim on its own socket gets the file" ;;
+    *"/real file 'x'.txt")
+      case "|$buffers|" in
+        *"/--|"*) failed=$((failed + 1)); echo "FAIL the real Neovim got a buffer named --: $buffers" ;;
+        *) passed=$((passed + 1)); echo "ok   a real Neovim on its own socket gets the file (relative name)" ;;
+      esac
+      ;;
     *) failed=$((failed + 1)); echo "FAIL the real Neovim shows '$got', wanted $target" ;;
   esac
 else

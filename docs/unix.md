@@ -17,7 +17,9 @@ unix/open-in-nvim <file>...
    without any of them in Terminal.app.
 
 Every path is an argument of its own, never part of a command line a shell reads: a file name with spaces, quotes,
-`$` or backticks reaches Neovim as it is, and `--` keeps a name like `-x` a file. Terminal.app is the one exception that
+`$` or backticks reaches Neovim as it is. Every path is made absolute first: the running Neovim would read a relative
+one against its own working directory, and an absolute path never starts with `-`, so a name like `-x` stays a file
+(`--remote` takes no `--`: it would open a buffer named `--`). Terminal.app is the one exception that
 only takes text; there AppleScript quotes each path itself (`quoted form of`).
 
 `OPENINNVIM_NVIM` names the `nvim` program (default `nvim` on `PATH`).
