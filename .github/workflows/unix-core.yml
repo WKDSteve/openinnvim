@@ -1,0 +1,34 @@
+name: unix core
+
+# The core of Linux and macOS (unix/open-in-nvim) against a fake nvim and a real one on its own socket
+# (tests/unix/open-in-nvim.test.sh). The Windows launcher has its own tests in release.yml.
+
+on:
+  push:
+    branches: [main]
+    paths: [unix/**, tests/unix/**, .github/workflows/unix-core.yml]
+  pull_request:
+    paths: [unix/**, tests/unix/**, .github/workflows/unix-core.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq neovim shellcheck
+      - if: runner.os == 'macOS'
+        run: brew install neovim shellcheck
+      - run: shellcheck -s sh unix/open-in-nvim tests/unix/open-in-nvim.test.sh
+      - run: sh tests/unix/open-in-nvim.test.sh

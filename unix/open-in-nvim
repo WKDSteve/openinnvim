@@ -1,0 +1,99 @@
+#!/bin/sh
+# unix/open-in-nvim -- the core of openinnvim on Linux and macOS: open the files given as arguments in the Neovim that
+# runs, else in a new Neovim in a terminal. The adapters of the file managers (Dolphin, Nemo, Thunar, Nautilus, the
+# Quick Action of the Finder) only call this script with the paths; it is the counterpart of OpenInNvim.exe on Windows.
+#
+#   open-in-nvim <file>...
+#
+# A running Neovim is found in this order: $OPENINNVIM_SERVER (an address the user names), $NVIM (set inside a
+# terminal of Neovim), then the sockets Neovim makes by itself (`$XDG_RUNTIME_DIR/nvim.*`, `${TMPDIR:-/tmp}/nvim.*`),
+# the newest first. An address counts only when Neovim answers on it (`--remote-expr 1`). The files go to it with
+# `nvim --server <address> --remote`. Without one, a new Neovim starts in $OPENINNVIM_TERMINAL (a program that takes
+# the command after `-e`), else in the first terminal found; on macOS without one, in Terminal.app.
+#
+# Every path is passed as an argument of its own, never inside a string a shell reads: a name with spaces, quotes, `$`
+# or backticks reaches Neovim as it is (tests/unix/open-in-nvim.test.sh). `--` ends the options, so a file named
+# `-x` stays a file. OPENINNVIM_NVIM names the nvim program (default `nvim`; the test hands in a fake).
+
+set -u
+
+nvim_bin=${OPENINNVIM_NVIM:-nvim}
+
+if [ "$#" -eq 0 ]; then
+  echo "open-in-nvim: no file given" >&2
+  exit 2
+fi
+
+# Whether Neovim answers on the address $1.
+answers() {
+  [ -n "$1" ] && "$nvim_bin" --server "$1" --remote-expr 1 >/dev/null 2>&1
+}
+
+# The sockets Neovim makes by itself, newest first (one per line; a socket path holds no newline).
+own_sockets() {
+  for dir in ${XDG_RUNTIME_DIR:+"$XDG_RUNTIME_DIR"} "${TMPDIR:-/tmp}"; do
+    [ -d "$dir" ] || continue
+    # nvim 0.9+: <dir>/nvim.<user>/<random>/nvim.<pid>.0; older: <dir>/nvim<random>/0
+    ls -t "$dir"/nvim.*/*/nvim.*.0 "$dir"/nvim*/0 2>/dev/null
+  done
+}
+
+server=""
+for candidate in "${OPENINNVIM_SERVER:-}" "${NVIM:-}"; do
+  if answers "$candidate"; then
+    server=$candidate
+    break
+  fi
+done
+if [ -z "$server" ]; then
+  sockets=$(own_sockets)
+  if [ -n "$sockets" ]; then
+    # one socket per line: read them without word splitting on spaces
+    old_ifs=$IFS
+    IFS='
+'
+    for candidate in $sockets; do
+      IFS=$old_ifs
+      if [ -S "$candidate" ] && answers "$candidate"; then
+        server=$candidate
+        break
+      fi
+    done
+    IFS=$old_ifs
+  fi
+fi
+
+if [ -n "$server" ]; then
+  exec "$nvim_bin" --server "$server" --remote -- "$@"
+fi
+
+# No Neovim runs: a new one in a terminal.
+if [ -n "${OPENINNVIM_TERMINAL:-}" ]; then
+  exec "$OPENINNVIM_TERMINAL" -e "$nvim_bin" -- "$@"
+fi
+for terminal in x-terminal-emulator kitty alacritty wezterm foot konsole gnome-terminal xfce4-terminal xterm; do
+  command -v "$terminal" >/dev/null 2>&1 || continue
+  case $terminal in
+    wezterm) exec wezterm start -- "$nvim_bin" -- "$@" ;;
+    gnome-terminal) exec gnome-terminal -- "$nvim_bin" -- "$@" ;;
+    *) exec "$terminal" -e "$nvim_bin" -- "$@" ;;
+  esac
+done
+if [ "$(uname -s)" = Darwin ]; then
+  # Terminal.app takes a command line only as text: AppleScript quotes every path itself (`quoted form of`), the paths
+  # arrive as its arguments, not inside the script text.
+  exec osascript - "$nvim_bin" "$@" <<'APPLESCRIPT'
+on run argv
+  set cmd to quoted form of (item 1 of argv) & " --"
+  repeat with i from 2 to count of argv
+    set cmd to cmd & " " & quoted form of (item i of argv)
+  end repeat
+  tell application "Terminal"
+    activate
+    do script cmd
+  end tell
+end run
+APPLESCRIPT
+fi
+echo "open-in-nvim: no Neovim runs and no terminal was found (set OPENINNVIM_TERMINAL)" >&2
+exit 1
