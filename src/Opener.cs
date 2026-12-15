@@ -105,7 +105,17 @@ if kind == 'dir' then
   local changed, why = pcall(api.nvim_set_current_dir, path)
   if changed then
     pcall(function()
-      if choose() then vim.cmd('silent split .') else vim.cmd('silent edit .') end
+      if fn.exists(':bcd') == 2 then
+        -- Neovim 0.13+: the built-in directory view gives its buffer a buffer-local directory (:bcd),
+        -- so ""."" would still mean the folder shown before. The folder's own buffer, by number.
+        local dbuf = fn.bufadd(path)
+        vim.bo[dbuf].buflisted = true
+        if choose() then vim.cmd('silent sbuffer ' .. dbuf) else vim.cmd('silent buffer ' .. dbuf) end
+      elseif choose() then
+        vim.cmd('silent split .')
+      else
+        vim.cmd('silent edit .')
+      end
     end)
   end
   for name, value in pairs(hidden) do vim.env[name] = value end

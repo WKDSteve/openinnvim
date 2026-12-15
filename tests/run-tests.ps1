@@ -758,22 +758,34 @@ return true
   Assert-That 'only headless helpers: exit 3 (NO_SPAWN), "no reachable instance"' (($res.Code -eq 3) -and ($res.Lines -contains 'no reachable instance') -and (@($res.Log | Where-Object { $_ -like '*no UI attached*' }).Count -eq 2)) "code=$($res.Code) out=$($res.Text)"
   Assert-That 'the headless helper did not get the file' (-not (Test-HasBuffer $hl $target))
 
-  # A hit-enter prompt: the instance is alive but waits for a key.
+  # A hit-enter prompt: the instance is alive but waits for a key. Since Neovim 0.13 the prompt keeps
+  # serving RPC requests (nvim_get_mode says blocking=false): the instance takes the file itself and shows
+  # it once the prompt is dismissed. Before 0.13 the prompt blocks and the instance is skipped.
+  $nvim013 = ((Invoke-Lua $g2 'return vim.fn.has("nvim-0.13")') -eq 1)
   $blockedFile = New-TestFile 'while blocked.txt'
   Send-Keys $g2 ':echo "a\nb\nc"<CR>'
-  $modeNow = Wait-Mode $g2 'r blocking'
-  $res = Open-File $blockedFile
-  $skipIndex = -1
-  for ($i = 0; $i -lt $res.Log.Count; $i++) { if ($res.Log[$i] -like ('*skip ' + $pipe2 + ': blocked*')) { $skipIndex = $i } }
-  $skipMs = -1
-  if ($skipIndex -gt 0) { $skipMs = [int](($res.Log[$skipIndex] -replace '^\s*(\d+) .*$', '$1')) - [int](($res.Log[$skipIndex - 1] -replace '^\s*(\d+) .*$', '$1')) }
-  Assert-That 'blocked instance (hit-enter prompt) is recognised' (($modeNow -eq 'r blocking') -and ($skipIndex -gt 0)) ("mode=[$modeNow] log=" + ($res.Log -join ' / '))
-  Assert-That 'it is skipped in well under 100 ms' (($skipMs -ge 0) -and ($skipMs -lt 100)) "skip took $skipMs ms"
-  Assert-That 'the next instance gets the file, exit 0' (($res.Code -eq 0) -and ((Get-CurrentName $g1) -ceq $blockedFile))
-  Write-Host ("       (blocked instance skipped after {0} ms; whole run {1:F0} ms)" -f $skipMs, $res.Ms)
-  Send-Keys $g2 '<CR>'
-  $modeNow = Wait-Mode $g2 'n'
-  Assert-That 'after the prompt is dismissed the blocked instance has NOT opened the file' (($modeNow -eq 'n') -and (-not (Test-HasBuffer $g2 $blockedFile)))
+  if ($nvim013) {
+    $modeNow = Wait-Mode $g2 'r'
+    $res = Open-File $blockedFile
+    Assert-That 'hit-enter prompt (Neovim 0.13+, not blocking): this instance takes the file, exit 0' (($modeNow -eq 'r') -and ($res.Code -eq 0) -and (@($res.Log | Where-Object { $_ -like ('*opened in ' + $pipe2 + ' (file)*') }).Count -eq 1) -and (-not (Test-HasBuffer $g1 $blockedFile))) ("mode=[$modeNow] log=" + ($res.Log -join ' / '))
+    Send-Keys $g2 '<CR>'
+    $modeNow = Wait-Mode $g2 'n'
+    Assert-That 'after the prompt is dismissed the file is the current buffer there' (($modeNow -eq 'n') -and ((Get-CurrentName $g2) -ceq $blockedFile)) ("mode=[$modeNow] name=[" + (Get-CurrentName $g2) + "]")
+  } else {
+    $modeNow = Wait-Mode $g2 'r blocking'
+    $res = Open-File $blockedFile
+    $skipIndex = -1
+    for ($i = 0; $i -lt $res.Log.Count; $i++) { if ($res.Log[$i] -like ('*skip ' + $pipe2 + ': blocked*')) { $skipIndex = $i } }
+    $skipMs = -1
+    if ($skipIndex -gt 0) { $skipMs = [int](($res.Log[$skipIndex] -replace '^\s*(\d+) .*$', '$1')) - [int](($res.Log[$skipIndex - 1] -replace '^\s*(\d+) .*$', '$1')) }
+    Assert-That 'blocked instance (hit-enter prompt) is recognised' (($modeNow -eq 'r blocking') -and ($skipIndex -gt 0)) ("mode=[$modeNow] log=" + ($res.Log -join ' / '))
+    Assert-That 'it is skipped in well under 100 ms' (($skipMs -ge 0) -and ($skipMs -lt 100)) "skip took $skipMs ms"
+    Assert-That 'the next instance gets the file, exit 0' (($res.Code -eq 0) -and ((Get-CurrentName $g1) -ceq $blockedFile))
+    Write-Host ("       (blocked instance skipped after {0} ms; whole run {1:F0} ms)" -f $skipMs, $res.Ms)
+    Send-Keys $g2 '<CR>'
+    $modeNow = Wait-Mode $g2 'n'
+    Assert-That 'after the prompt is dismissed the blocked instance has NOT opened the file' (($modeNow -eq 'n') -and (-not (Test-HasBuffer $g2 $blockedFile)))
+  }
 
   # An instance whose main thread is busy does not answer at all: skipped after the probe limit.
   $busyFile = New-TestFile 'while busy.txt'
@@ -907,7 +919,14 @@ return true
   Start-Sleep -Milliseconds 300
   $cmdwinFile = New-TestFile 'cmdwin.txt'
   $res = Open-File $cmdwinFile
-  Assert-That 'command-line window open (the editor refuses with E11): the next instance gets the file' (($res.Code -eq 0) -and ((Get-CurrentName $g1) -ceq $cmdwinFile) -and (@($res.Log | Where-Object { $_ -like '*(Refused)*E11*' }).Count -eq 1)) ("log=" + ($res.Log -join ' / '))
+  # Since Neovim 0.13 the command-line window is an ordinary window (no E11): the file goes to a normal
+  # window of the same instance, the command-line window stays.
+  if ($nvim013) {
+    $cmdwinState = Invoke-Lua $g2 'local n = 0; for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do if vim.fn.win_gettype(w) == "command" then n = n + 1 end end; return string.format("cmdwins=%d", n)'
+    Assert-That 'command-line window open (Neovim 0.13+): the file opens in a normal window of this instance' (($res.Code -eq 0) -and ((Get-CurrentName $g2) -ceq $cmdwinFile) -and (-not (Test-HasBuffer $g1 $cmdwinFile))) ("state=$cmdwinState log=" + ($res.Log -join ' / '))
+  } else {
+    Assert-That 'command-line window open (the editor refuses with E11): the next instance gets the file' (($res.Code -eq 0) -and ((Get-CurrentName $g1) -ceq $cmdwinFile) -and (@($res.Log | Where-Object { $_ -like '*(Refused)*E11*' }).Count -eq 1)) ("log=" + ($res.Log -join ' / '))
+  }
   Send-Keys $g2 '<C-c><C-c>'
   Start-Sleep -Milliseconds 200
   Reset-Instance $g2
@@ -920,7 +939,7 @@ return true
   $started = Invoke-Lua $g1 'return vim.fn.serverstart(...)' @($stableA)
   $res = Invoke-Oin ('current "' + $target + '"') @{ OPEN_IN_NVIM_DRYRUN = '1'; USERNAME = $userA }
   $cands = Get-Candidates $res
-  Assert-That 'the verified owner of the stable pipe goes first (here: the OLDER instance), under its own pipe' (($started -eq $stableA) -and ($cands.Count -eq 2) -and ($cands[0] -eq ($pipe1 + ' pid=' + $Pids.gui1)) -and ($cands[1] -like ($pipe2 + ' *'))) ("started=[$started] cands=" + ($cands -join ' , ') + " log=" + ($res.Log -join ' / '))
+  Assert-That 'the verified owner of the stable pipe goes first (here: the OLDER instance), under its own pipe' ((([string]$started).Replace('/', '\') -eq $stableA) -and ($cands.Count -eq 2) -and ($cands[0] -eq ($pipe1 + ' pid=' + $Pids.gui1)) -and ($cands[1] -like ($pipe2 + ' *'))) ("started=[$started] cands=" + ($cands -join ' , ') + " log=" + ($res.Log -join ' / '))
   $stableFile = New-TestFile 'via stable pipe.txt'
   $res = Open-File $stableFile @{ USERNAME = $userA }
   Assert-That 'the file opens in the owner of the stable pipe' (($res.Code -eq 0) -and ((Get-CurrentName $g1) -ceq $stableFile) -and (-not (Test-HasBuffer $g2 $stableFile)))
