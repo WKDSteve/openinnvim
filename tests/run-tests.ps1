@@ -728,7 +728,7 @@ return true
   foreach ($d in @($spaceDir, $kPct, $weirdDir)) {
     $res = Invoke-Oin ('current "' + $d + '\"') $only1
     $cwd = Invoke-Lua $g1 'return vim.fn.getcwd()'
-    Assert-That ("no :Filetree in the instance: cd + directory view for [" + [IO.Path]::GetFileName($d) + "]") (($res.Code -eq 0) -and ($cwd -ceq $d) -and (@($res.Log | Where-Object { $_ -like '*opened in*(edit)*' }).Count -eq 1)) "cwd=[$cwd]"
+    Assert-That ("no :Filetree in the instance: cd + directory view for [" + [IO.Path]::GetFileName($d) + "]") (($res.Code -eq 0) -and ($cwd -ceq $d) -and (@($res.Log | Where-Object { $_ -like '*opened in*(edit)*' }).Count -eq 1)) ("cwd=[$cwd] code=$($res.Code) log=" + ($res.Log -join ' / '))
   }
   # Neovim expands $NAME when it changes directory: with this sibling in place every flavour of ":cd"
   # lands in "a<user> b" instead of the clicked "a$USERNAME b".
@@ -736,7 +736,7 @@ return true
   $dollarSibling = [string](Join-Path $tmp ('a' + $env:USERNAME + ' b')); [void][IO.Directory]::CreateDirectory($dollarSibling)
   $res = Invoke-Oin ('current "' + $dollarDir + '"') $only1
   $cwd = Invoke-Lua $g1 'return vim.fn.getcwd()'
-  Assert-That 'folder [a$USERNAME b] next to [a<user> b]: the clicked one, and the variable is back afterwards' (($res.Code -eq 0) -and ($cwd -ceq $dollarDir) -and ((Invoke-Lua $g1 'return vim.env.USERNAME') -ceq $env:USERNAME)) "cwd=[$cwd]"
+  Assert-That 'folder [a$USERNAME b] next to [a<user> b]: the clicked one, and the variable is back afterwards' (($res.Code -eq 0) -and ($cwd -ceq $dollarDir) -and ((Invoke-Lua $g1 'return vim.env.USERNAME') -ceq $env:USERNAME)) ("cwd=[$cwd] code=$($res.Code) log=" + ($res.Log -join ' / '))
   Set-Ini @{ FOLDER_OPENS_IN = 'edit' }
   [void](Invoke-Lua $g2 'vim.g.ft_args = nil')
   $res = Invoke-Oin ('current "' + $spaceDir + '"')
@@ -920,7 +920,7 @@ return true
   $started = Invoke-Lua $g1 'return vim.fn.serverstart(...)' @($stableA)
   $res = Invoke-Oin ('current "' + $target + '"') @{ OPEN_IN_NVIM_DRYRUN = '1'; USERNAME = $userA }
   $cands = Get-Candidates $res
-  Assert-That 'the verified owner of the stable pipe goes first (here: the OLDER instance), under its own pipe' (($started -eq $stableA) -and ($cands.Count -eq 2) -and ($cands[0] -eq ($pipe1 + ' pid=' + $Pids.gui1)) -and ($cands[1] -like ($pipe2 + ' *'))) ("cands=" + ($cands -join ' , ') + " log=" + ($res.Log -join ' / '))
+  Assert-That 'the verified owner of the stable pipe goes first (here: the OLDER instance), under its own pipe' (($started -eq $stableA) -and ($cands.Count -eq 2) -and ($cands[0] -eq ($pipe1 + ' pid=' + $Pids.gui1)) -and ($cands[1] -like ($pipe2 + ' *'))) ("started=[$started] cands=" + ($cands -join ' , ') + " log=" + ($res.Log -join ' / '))
   $stableFile = New-TestFile 'via stable pipe.txt'
   $res = Open-File $stableFile @{ USERNAME = $userA }
   Assert-That 'the file opens in the owner of the stable pipe' (($res.Code -eq 0) -and ((Get-CurrentName $g1) -ceq $stableFile) -and (-not (Test-HasBuffer $g2 $stableFile)))
