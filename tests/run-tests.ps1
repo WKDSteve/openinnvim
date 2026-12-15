@@ -745,7 +745,7 @@ return true
   # it must not be opened in the next one as well.
   Reset-Instance $g2; Reset-Instance $g1
   Set-Ini @{ INSTANCE_PICK = 'oldest' }
-  [void](Invoke-Lua $g1 'local real = vim.cmd; vim.g.oin_view_calls = 0; vim.cmd = setmetatable({}, { __index = real, __call = function(_, c) if c == "silent edit ." then vim.g.oin_view_calls = vim.g.oin_view_calls + 1; error("view boom") end; return real(c) end }); _G.oin_real_cmd = real')
+  [void](Invoke-Lua $g1 'local real = vim.cmd; vim.g.oin_view_calls = 0; vim.cmd = setmetatable({}, { __index = real, __call = function(_, c) if c == "silent edit ." or c:find("^silent buffer ") then vim.g.oin_view_calls = vim.g.oin_view_calls + 1; error("view boom") end; return real(c) end }); _G.oin_real_cmd = real')
   $res = Invoke-Oin ('current "' + $spaceDir + '"')
   $viewCalls = Invoke-Lua $g1 'vim.cmd = _G.oin_real_cmd; return vim.g.oin_view_calls'
   Assert-That 'a directory view that fails after the cd is not a refusal: no second instance changes directory' (($res.Code -eq 0) -and ($viewCalls -eq 1) -and ((Invoke-Lua $g1 'return vim.fn.getcwd()') -ceq $spaceDir) -and ((Invoke-Lua $g2 'return vim.fn.getcwd()') -ceq $tmp) -and ((Invoke-Lua $g2 'return vim.g.ft_args == nil') -eq $true)) ("code=$($res.Code) calls=$viewCalls log=" + ($res.Log -join ' / '))
@@ -1072,7 +1072,7 @@ return true
   Assert-That 'with nothing but squatted names: exit 3, nothing sent' ($res.Code -eq 3) "code=$($res.Code) log=$($res.Log -join ' / ')"
   # The squatter holds nvim.<pid>.0, the editor itself then gets nvim.<pid>.1: the lowest name is refused,
   # the next one is served by the right process and is used.
-  $realPipe = Invoke-Lua $ln 'for _ = 1, 3 do local ok, addr = pcall(vim.fn.serverstart); if ok and addr ~= "" then return addr end end; return ""'
+  $realPipe = ([string](Invoke-Lua $ln 'for _ = 1, 3 do local ok, addr = pcall(vim.fn.serverstart); if ok and addr ~= "" then return addr end end; return ""')).Replace('/', '\')
   $fallbackFile = New-TestFile 'second default pipe.txt'
   $res = Open-File $fallbackFile @{ USERNAME = $userS; OPEN_IN_NVIM_ONLY_PIDS = "$($Pids.listen1),$($fakeProc.Id)" }
   Assert-That 'a squatted lowest pipe name does not hide the editor behind the next one' (($realPipe -eq ('\\.\pipe\nvim.' + $Pids.listen1 + '.1')) -and ($res.Code -eq 0) -and ((Get-CurrentName $ln) -ceq $fallbackFile) -and (@($res.Log | Where-Object { $_ -like ('*usable: \\.\pipe\nvim.' + $Pids.listen1 + '.1 *') }).Count -eq 1)) ("pipe=[$realPipe] code=$($res.Code) log=" + ($res.Log -join ' / '))
