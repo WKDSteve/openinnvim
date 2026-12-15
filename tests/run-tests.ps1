@@ -540,9 +540,13 @@ a line without the sign
     do { $got = Get-Mode $Rpc; if ($got -ceq $Want) { return $got }; Start-Sleep -Milliseconds 25 } while ([DateTime]::UtcNow -lt $until)
     return $got
   }
-  function Get-CurrentName { param($Rpc) return (Invoke-Lua $Rpc 'return vim.api.nvim_buf_get_name(0)') }
+  # Buffer names: Neovim 0.13 on Windows reports them with "/" (0.12 kept the "\" it was given). A Windows
+  # file name cannot contain "/", so both separators count as the same; letter case still has to match.
+  # $nameCount (Lua): how many buffers carry the name given as the first argument, separators normalised.
+  $nameCount = 'local function norm(s) return (s:gsub("/", [[\]])) end; local p = norm((...)); local n = 0; for _, b in ipairs(vim.api.nvim_list_bufs()) do if norm(vim.api.nvim_buf_get_name(b)) == p then n = n + 1 end end; '
+  function Get-CurrentName { param($Rpc) return ([string](Invoke-Lua $Rpc 'return vim.api.nvim_buf_get_name(0)')).Replace('/', '\') }
   function Get-FirstLine { param($Rpc) return (Invoke-Lua $Rpc 'return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] or ""') }
-  function Test-HasBuffer { param($Rpc, [string]$Path) return [bool](Invoke-Lua $Rpc 'local p = ...; for _, b in ipairs(vim.api.nvim_list_bufs()) do if vim.api.nvim_buf_get_name(b) == p then return true end end; return false' @($Path)) }
+  function Test-HasBuffer { param($Rpc, [string]$Path) return [bool](Invoke-Lua $Rpc ($nameCount + 'return n > 0') @($Path)) }
   $resetLua = @'
 local dir = ...
 vim.cmd('silent! tabonly!')
@@ -653,7 +657,7 @@ return true
   Assert-That 'log lines are "<elapsed ms> <text>" and end with the exit code' ((@($res.Log | Where-Object { $_ -notmatch '^\s*\d+ \S' }).Count -eq 0) -and ($res.Log.Count -ge 5) -and ($res.Log[-1] -match '^\s*\d+ exit 0$') -and ($res.Log[0] -match '^\s*\d+ start: ')) ("log=" + ($res.Log -join ' / '))
   $cwdBefore = Invoke-Lua $g2 'return vim.fn.getcwd()'
   $res = Open-File $target
-  Assert-That 'opening it again: no second buffer, working directory unchanged' (((Invoke-Lua $g2 'local n = 0; for _, b in ipairs(vim.api.nvim_list_bufs()) do if vim.api.nvim_buf_get_name(b) == ... then n = n + 1 end end; return n' @($target)) -eq 1) -and ((Invoke-Lua $g2 'return vim.fn.getcwd()') -ceq $cwdBefore))
+  Assert-That 'opening it again: no second buffer, working directory unchanged' (((Invoke-Lua $g2 ($nameCount + 'return n') @($target)) -eq 1) -and ((Invoke-Lua $g2 'return vim.fn.getcwd()') -ceq $cwdBefore))
   Set-Ini @{ INSTANCE_PICK = 'oldest' }
   $res = Open-File $target
   Assert-That 'INSTANCE_PICK = oldest opens it in the oldest instance' (($res.Code -eq 0) -and ((Get-CurrentName $g1) -ceq $target))
@@ -895,7 +899,7 @@ return true
   $tabFile = New-TestFile 'in tab two.txt'
   [void](Invoke-Lua $g2 'vim.cmd("tabnew"); vim.cmd("silent edit " .. vim.fn.fnameescape(...)); vim.cmd("tabfirst")' @($tabFile))
   $res = Open-File $tabFile $only2
-  $tabState = Invoke-Lua $g2 'local n = 0; for _, b in ipairs(vim.api.nvim_list_bufs()) do if vim.api.nvim_buf_get_name(b) == ... then n = n + 1 end end; return string.format("tab=%d tabs=%d buffers=%d wins=%d", vim.api.nvim_tabpage_get_number(0), #vim.api.nvim_list_tabpages(), n, #vim.fn.win_findbuf(vim.fn.bufnr(...)))' @($tabFile)
+  $tabState = Invoke-Lua $g2 ($nameCount + 'return string.format("tab=%d tabs=%d buffers=%d wins=%d", vim.api.nvim_tabpage_get_number(0), #vim.api.nvim_list_tabpages(), n, #vim.fn.win_findbuf(vim.fn.bufnr(...)))') @($tabFile)
   Assert-That 'already shown in another tabpage: go there, no duplicate buffer, no second window' (($res.Code -eq 0) -and ((Get-CurrentName $g2) -ceq $tabFile) -and ($tabState -eq 'tab=2 tabs=2 buffers=1 wins=1')) $tabState
 
   Reset-Instance $g2; Reset-Instance $g1
