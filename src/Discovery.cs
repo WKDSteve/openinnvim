@@ -57,6 +57,24 @@ namespace OpenInNvim
         public const int ProbeTimeoutMs = 300;
 
         /// <summary>
+        /// TCP connect limit for a loopback address. A listening loopback port accepts in well under a millisecond,
+        /// but Windows does not report a closed one at once: it repeats the SYN, so the wait always runs to the limit
+        /// (measured: 365-500 ms in the launcher for 127.0.0.1:1 with the 300 ms limit). A shorter limit keeps a stale
+        /// NVIM_SERVER from costing a click more than it must.
+        /// </summary>
+        public const int LoopbackConnectTimeoutMs = 100;
+
+        /// <summary>The connect limit for a TCP host: short for loopback, ConnectTimeoutMs for everything else.</summary>
+        public static int TcpConnectTimeoutMs(string host)
+        {
+            if (string.IsNullOrEmpty(host)) { return ConnectTimeoutMs; }
+            if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)) { return LoopbackConnectTimeoutMs; }
+            System.Net.IPAddress ip;
+            if (System.Net.IPAddress.TryParse(host, out ip) && System.Net.IPAddress.IsLoopback(ip)) { return LoopbackConnectTimeoutMs; }
+            return ConnectTimeoutMs;
+        }
+
+        /// <summary>
         /// The ordered candidate list. Nothing is written to any instance here: default pipes are checked
         /// through their process only; the stable pipe and a pipe NVIM_SERVER are connected to once, just
         /// to learn (and verify) which process serves them.
@@ -224,8 +242,9 @@ namespace OpenInNvim
             IChannel channel = null;
             if (c.IsTcp)
             {
-                channel = TcpChannel.Connect(c.Host, c.Port, ConnectTimeoutMs);
-                if (channel == null) { why = "no TCP connection within " + ConnectTimeoutMs.ToString(CultureInfo.InvariantCulture) + " ms"; return null; }
+                int tcpLimit = TcpConnectTimeoutMs(c.Host);
+                channel = TcpChannel.Connect(c.Host, c.Port, tcpLimit);
+                if (channel == null) { why = "no TCP connection within " + tcpLimit.ToString(CultureInfo.InvariantCulture) + " ms"; return null; }
             }
             else if (c.Indexes != null)
             {

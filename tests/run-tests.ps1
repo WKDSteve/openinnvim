@@ -443,6 +443,9 @@ a line without the sign
   Assert-That 'host:port' ($t1.Ok -and ($t1.Host -eq '127.0.0.1') -and ($t1.Port -eq 6666) -and $t2.Ok -and ($t2.Host -eq 'localhost') -and $t3.Ok -and ($t3.Host -eq '::1') -and ($t3.Port -eq 6666))
   $bad = @(); foreach ($a in @('C:\x', '\\.\pipe\x', 'host:99999', 'host:', ':80', 'host', 'host:0', 'host:-1', 'a/b:80', '')) { if ((Parse-Tcp $a).Ok) { $bad += "[$a]" } }
   Assert-That 'what is not host:port' ($bad.Count -eq 0) ("accepted: " + ($bad -join ' '))
+  $lb = @('127.0.0.1', '127.9.9.9', '::1', 'localhost', 'LOCALHOST') | Where-Object { [OpenInNvim.Discovery]::TcpConnectTimeoutMs($_) -ne 100 }
+  $ext = @('192.168.1.5', '10.0.0.1', 'example.com', '2001:db8::1', '') | Where-Object { [OpenInNvim.Discovery]::TcpConnectTimeoutMs($_) -ne 300 }
+  Assert-That 'TCP connect limit: 100 ms for loopback (Windows answers a closed port only after the limit), 300 ms otherwise' ((@($lb).Count -eq 0) -and (@($ext).Count -eq 0)) ("loopback wrong: " + (@($lb) -join ' ') + " other wrong: " + (@($ext) -join ' '))
   $list = [OpenInNvim.Hooks]::ParsePids('1, 22;333 4444'); $none = [OpenInNvim.Hooks]::ParsePids('abc'); $unset = [OpenInNvim.Hooks]::ParsePids('')
   Assert-That 'OPEN_IN_NVIM_ONLY_PIDS: a list, an invalid value (restricts to nothing), not set' ((($list -join ',') -eq '1,22,333,4444') -and ($null -ne $none) -and ($none.Count -eq 0) -and ($null -eq $unset))
   Assert-That 'the pipe namespace can be listed' (([OpenInNvim.Pipes]::List()).Count -gt 0)

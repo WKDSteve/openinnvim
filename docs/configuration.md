@@ -63,7 +63,7 @@ so a click never does nothing. `cmd.exe` is never involved. The exact commands:
   the same RPC client. Nobody can tell which process listens on a port, so a TCP server
   **cannot be verified**; it is used only because you wrote it here.
 
-An address nobody answers costs at most the connect limit (300 ms) before the launcher
+An address nobody answers costs at most the connect limit (100 ms for a loopback address such as 127.0.0.1 or localhost, 300 ms otherwise) before the launcher
 goes on to the running instances.
 
 ## `PREFER_STABLE_PIPE`
