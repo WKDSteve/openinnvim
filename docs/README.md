@@ -8,7 +8,7 @@ is the short version of all of it.
 | Page | Answers |
 | --- | --- |
 | [requirements.md](requirements.md) | Which Windows, .NET Framework and Neovim, which terminal starts a new instance, and what is optional |
-| [installation.md](installation.md) | `install.ps1`: what it builds, writes and registers, installing in place for development, and `uninstall.ps1` |
+| [installation.md](installation.md) | Where `OpenInNvim-Setup.exe` comes from (release asset or `build-setup.ps1`) and what it does; `install.ps1`: what it builds, writes and registers, installing in place for development, and `uninstall.ps1` |
 | [quickstart.md](quickstart.md) | The first click, and how to see what the launcher would do without opening anything |
 | [configuration.md](configuration.md) | Every key in `open-in-nvim.ini`, every environment switch and the exit codes |
 | [BINDINGS.md](BINDINGS.md) | The context-menu entries, the registry command behind each, and the command line of `OpenInNvim.exe` |

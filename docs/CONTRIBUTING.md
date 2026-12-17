@@ -77,6 +77,20 @@ What it covers:
 The real context-menu entries are never touched. `tests\fixture.lua` is linted with
 `stylua --check` and `luacheck`.
 
+## Releases
+
+`OpenInNvim-Setup.exe` is never committed (`dist\` is git-ignored); it exists only as a release asset or
+as the output of `build-setup.ps1`.
+
+1. Raise the one line in `VERSION` and commit it.
+2. Push a tag `v<VERSION>` (the workflow refuses a tag that does not match `VERSION`).
+3. [`release.yml`](../.github/workflows/release.yml) runs the tests on a Windows runner, builds the setup
+   and creates a **draft** release with `OpenInNvim-Setup.exe` and `SHA256SUMS.txt`.
+4. Publish the draft by hand on the releases page; until then nobody else sees the exe.
+
+A manual run of the workflow (*Run workflow*) only builds and tests: it creates no release and keeps no
+exe.
+
 ## Reporting issues
 
 Please provide:

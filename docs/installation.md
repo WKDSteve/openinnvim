@@ -4,7 +4,22 @@ Two ways: the **setup program** (nothing else to download) or the **script** (bu
 
 ## Setup program (recommended)
 
-`OpenInNvim-Setup.exe` carries everything: the launcher, `uninstall.exe`, the config template and the two
+`OpenInNvim-Setup.exe` is not a file in the repository. It is a build result: `build-setup.ps1` writes it
+to `dist\` (git-ignored), and the [release workflow](../.github/workflows/release.yml) attaches it, with
+`SHA256SUMS.txt`, to the GitHub release of each `v*` tag. Two ways to get it:
+
+- **Download** it from the [releases page](https://github.com/WKDSteve/openinnvim/releases), under
+  *Assets* of the newest release. A release carries the state of its tag: changes made on `main` after the
+  tag are not in it.
+- **Build** it from a clone, on Windows (no SDK needed):
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\build-setup.ps1
+  ```
+
+  The last line printed is the path, `<repo>\dist\OpenInNvim-Setup.exe`; `SHA256SUMS.txt` lies next to it.
+
+The exe carries everything it installs: the launcher, `uninstall.exe`, the config template and the two
 icons. Double-click it, pick a folder, optionally tick *Also offer Neovim in Windows' "Default apps" and
 "Open with" lists*, click *Install*. Per user, no administrator rights, nothing is written outside `HKCU` and
 the install folder.
@@ -25,7 +40,7 @@ An existing `open-in-nvim.ini` is kept (it is yours). Running the setup again up
 while a launcher is running. The program is listed under *Settings > Apps* and as `uninstall.exe` in the
 install folder: it asks, removes the menu entries, the default-app entries, the *Apps* entry and the files,
 keeps your ini (unless you tick the box, or pass `/REMOVECONFIG`) and removes the folder when it is empty.
-`uninstall.exe /S` is the silent form. Both programs are built by `build-setup.ps1` (see the README); the
+`uninstall.exe /S` is the silent form. Both programs are built by `build-setup.ps1`; the
 setup is **not code-signed**, so Windows SmartScreen may warn on first run, and the release notes list the
 SHA-256 checksum to compare.
 

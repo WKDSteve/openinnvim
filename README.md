@@ -32,14 +32,16 @@ with Windows.
 
 ## Install
 
-Download `OpenInNvim-Setup.exe` from the [releases](https://github.com/WKDSteve/openinnvim/releases)
-and run it: per user, no administrator rights, and it brings its own `uninstall.exe` (also listed under
+Download `OpenInNvim-Setup.exe` from the *Assets* of the newest
+[release](https://github.com/WKDSteve/openinnvim/releases) and run it (the exe is not in the repository
+itself, it is built for each release): per user, no administrator rights, and it brings its own `uninstall.exe` (also listed under
 *Settings > Apps*). Not code-signed, so SmartScreen may warn; compare the SHA-256 from the release.
 No clone needed. From a clone instead: `install.ps1`, see [docs/installation.md](docs/installation.md).
 
-`build-setup.ps1` builds the setup (`dist\OpenInNvim-Setup.exe` + `SHA256SUMS.txt`) with the same C#
-compiler as the launcher: no Inno Setup, no NuGet. The version is the one line in `VERSION`; the source is
-in `setup\`.
+To build the setup yourself, run `build-setup.ps1` on Windows: it writes `dist\OpenInNvim-Setup.exe` +
+`SHA256SUMS.txt` (git-ignored) with the same C# compiler as the launcher: no Inno Setup, no NuGet. The
+version is the one line in `VERSION`; the source is in `setup\`. A release only carries the state of its
+tag, so for changes made on `main` since then build it yourself or use `install.ps1`.
 
 ---
 
