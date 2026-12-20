@@ -39,6 +39,7 @@ $exe = Join-Path $OutDir 'OpenInNvim.exe'
 # no executed code path touches is never loaded, so they cost a click nothing.
 $cscArgs = @(
   '/nologo', '/noconfig', '/target:winexe', '/optimize+', '/warnaserror+', '/platform:anycpu',
+  ('/win32icon:' + (Join-Path $here 'assets\openinnvim.ico')),
   ('/out:' + $exe),
   '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
   (Join-Path $src '*.cs')

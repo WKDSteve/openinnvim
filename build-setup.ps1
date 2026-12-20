@@ -32,7 +32,7 @@ try {
   $common = Join-Path $here 'setup\Common.cs'
   $manifest = Join-Path $here 'setup\app.manifest'
   $refs = @('/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll')
-  $base = @('/nologo', '/noconfig', '/target:winexe', '/optimize+', '/warnaserror+', '/platform:anycpu', ('/win32manifest:' + $manifest)) + $refs
+  $base = @('/nologo', '/noconfig', '/target:winexe', '/optimize+', '/warnaserror+', '/platform:anycpu', ('/win32manifest:' + $manifest), ('/win32icon:' + (Join-Path $here 'assets\openinnvim.ico'))) + $refs
 
   function Invoke-Csc {
     param([string[]]$CscArgs, [string]$Out)
