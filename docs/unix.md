@@ -1,8 +1,9 @@
 # Linux and macOS: the core
 
 On Windows the Explorer entries run `OpenInNvim.exe`. On Linux and macOS the same job is a small POSIX script,
-[`unix/open-in-nvim`](../unix/open-in-nvim): the entries of a file manager only call it with the selected paths. For
-Linux, [`unix/file-managers`](#the-entries-of-the-file-managers) puts them in; for the Finder there are none yet.
+[`unix/open-in-nvim`](../unix/open-in-nvim): the entries of a file manager only call it with the selected paths.
+[`unix/file-managers`](#the-entries-of-the-file-managers) puts them in, on Linux and for the
+[Finder](#the-finder-of-macos).
 
 ```sh
 unix/open-in-nvim [--current|--new] <file>...
@@ -42,7 +43,7 @@ unix/file-managers uninstall
 Two entries as on Windows, *Open with Neovim (new instance)* and *Open with Neovim (current instance)*, each a small
 file of the user that runs `unix/open-in-nvim` **in this folder**: after moving the clone, run `install` again. Targets
 can be named (`install nemo thunar`); without one it takes what it finds on `PATH`, or `open-with` when it finds none.
-Without a terminal nothing changes unless `--yes` is given. On macOS it says that there is nothing to install.
+Without a terminal nothing changes unless `--yes` is given. On macOS the only target is `finder` (below).
 
 | Target | Written | Where it shows |
 | --- | --- | --- |
@@ -71,6 +72,34 @@ yet, the new one starts with the actions of `/etc/xdg/Thunar/uca.xml`, because T
 by the next program that installs a menu entry for you; until then it can only be found among all applications. The files name only
 `text/plain`, no other type and no folders: the folder of the user is searched first, so for a type without a default
 on the system the entry would become one. If your system has no default for `text/plain`, set one yourself.
+
+### The Finder of macOS
+
+```sh
+unix/file-managers install --dry-run    # shows the four files it would write
+unix/file-managers install
+unix/file-managers uninstall
+```
+
+Two Quick Actions, *Open with Neovim (new instance)* and *Open with Neovim (current instance)*, for files and folders.
+Each is a folder `~/Library/Services/<name>.workflow` with two files, made from
+[`unix/finder/openinnvim.workflow`](../unix/finder/openinnvim.workflow) with the path of **this folder** in it: after
+moving the clone, run `install` again. They show in the context menu of the Finder under *Quick Actions* (or
+*Services*); macOS may want them switched on in *System Settings > Keyboard > Keyboard Shortcuts > Services*.
+
+A Quick Action is recorded and removed like the Linux entries, but as a whole: one of the same name that is not from
+openinnvim gets no file added, and one you changed (in Automator, say) keeps both its files. Folders go only when they
+are empty. `install` refuses the same characters in the path of the clone as on Linux.
+
+A Quick Action runs with a short `PATH`, so the usual folders of Homebrew, MacPorts, Nix and pip are added to it. If
+your `nvim` or terminal is elsewhere, it is not found; link it into one of those. Variables of your shell, such as
+`OPENINNVIM_SERVER` or `OPENINNVIM_TERMINAL`, do not reach a Quick Action unless set with `launchctl setenv`.
+
+**Not tried on a desktop.** The files are checked by the tests (on macOS with `plutil` and `automator`), but nobody has
+clicked them in a Finder yet. To check on a Mac: both entries appear for a file, a folder and several of them; *new*
+opens a terminal (Terminal.app may first ask to be controlled); *current* finds a Neovim started in a terminal; a name
+like `it's 100% ä $HOME.txt` opens that file; with kitty, Alacritty or WezTerm the Quick Action may show as running
+until that window is closed; `uninstall` takes both out of the menu.
 
 ### What reaches Neovim
 
@@ -113,4 +142,5 @@ The tests imitate the file managers; none of them was started. For each one you 
 Tests: `sh tests/unix/open-in-nvim.test.sh` (a fake `nvim` and terminal, and on Linux and macOS a real Neovim on its
 own socket); `sh
 tests/unix/file-managers.test.sh` (the installer against a throw-away profile; what a click hands over is imitated by
-`tests/unix/click.py`, and "Open with" also runs through the real GLib where `gio` is there); CI: `.github/workflows/unix-core.yml` on Ubuntu and macOS.
+`tests/unix/click.py`, "Open with" also runs through the real GLib where `gio` is there, and the Quick Actions of
+the Finder through `automator` on macOS); CI: `.github/workflows/unix-core.yml` on Ubuntu and macOS.

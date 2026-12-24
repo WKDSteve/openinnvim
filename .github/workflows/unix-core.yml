@@ -1,8 +1,9 @@
 name: unix core
 
 # The core of Linux and macOS (unix/open-in-nvim) against a fake nvim and a real one on its own socket
-# (tests/unix/open-in-nvim.test.sh), and the installer of the Linux file-manager entries against a throw-away profile
-# (tests/unix/file-managers.test.sh; no file manager is started). The Windows launcher has its own tests in release.yml.
+# (tests/unix/open-in-nvim.test.sh), and the installer of the file-manager entries (Linux, and the Quick Actions of the
+# Finder) against a throw-away profile (tests/unix/file-managers.test.sh; no file manager is started). The Windows
+# launcher has its own tests in release.yml.
 
 on:
   push:

@@ -1,13 +1,16 @@
 #!/bin/sh
 # unix/file-managers -- puts the two entries of openinnvim ("Open with Neovim (new instance)" and "... (current
-# instance)") into the menus of the Linux file managers of this user, and takes them out again. Every entry is a thin
-# file that only runs unix/open-in-nvim of this folder with the selected paths as arguments.
+# instance)") into the menus of the file managers of this user (Linux, and the Finder of macOS), and takes them out
+# again. Every entry is a thin file that only runs unix/open-in-nvim of this folder with the selected paths as
+# arguments.
 #
 #   file-managers install   [--dry-run] [--yes] [<target>...]
 #   file-managers uninstall [--dry-run] [--yes] [<target>...]
 #
-# Targets: dolphin, nemo, thunar, nautilus, open-with (.desktop files for "Open with" of any other file manager).
-# Without a target, install takes the file managers it finds, or open-with when it finds none; uninstall takes all.
+# Targets on Linux: dolphin, nemo, thunar, nautilus, open-with (.desktop files for "Open with" of any other file
+# manager). Without a target, install takes the file managers it finds, or open-with when it finds none; uninstall
+# takes all. On macOS the only target is finder: two Quick Actions in ~/Library/Services, made from
+# unix/finder/openinnvim.workflow.
 # It asks before each target. Without a terminal it changes nothing unless --yes is given. --dry-run only shows.
 #
 # What was put in is recorded in ${XDG_STATE_HOME:-~/.local/state}/openinnvim/file-managers, one line per entry:
@@ -27,7 +30,7 @@ mark='Made by openinnvim (unix/file-managers)'
 problems=0
 
 usage() {
-  echo "usage: file-managers install|uninstall [--dry-run] [--yes] [dolphin|nemo|thunar|nautilus|open-with]..." >&2
+  echo "usage: file-managers install|uninstall [--dry-run] [--yes] [dolphin|nemo|thunar|nautilus|open-with|finder]..." >&2
   exit 2
 }
 problem() {
@@ -52,7 +55,7 @@ for argument in "$@"; do
   case $argument in
     --dry-run) dry=1 ;;
     --yes) yes=1 ;;
-    dolphin | nemo | thunar | nautilus | open-with)
+    dolphin | nemo | thunar | nautilus | open-with | finder)
       case " $targets " in
         *" $argument "*) ;;
         *) targets="$targets $argument" ;;
@@ -62,10 +65,17 @@ for argument in "$@"; do
   esac
 done
 
-if [ "$(uname -s)" = Darwin ]; then
-  echo "file-managers: there are no entries for macOS: the Finder has none of these menus. Nothing was changed."
-  exit 0
-fi
+mac=""
+[ "$(uname -s)" != Darwin ] || mac=1
+for target in $targets; do
+  if [ -n "$mac" ] && [ "$target" != finder ]; then
+    echo "file-managers: on macOS the only target is finder, not $target" >&2
+    exit 2
+  elif [ -z "$mac" ] && [ "$target" = finder ]; then
+    echo "file-managers: the target finder is for macOS" >&2
+    exit 2
+  fi
+done
 
 # 2. The folders. The specification has relative XDG paths ignored.
 case ${HOME:-} in
@@ -88,7 +98,7 @@ core="$unix_dir/open-in-nvim"
 has_control() {
   [ "$(printf '%s' "$1" | LC_ALL=C tr -d '\001-\037\177')" != "$1" ]
 }
-if has_control "$data$config$state"; then
+if has_control "$HOME$data$config$state"; then
   die "a folder of the user profile has a control character in its name"
 fi
 
@@ -115,6 +125,7 @@ trap 'exit 1' HUP INT TERM
 ids_of() {
   case $1 in
     dolphin) echo "dolphin" ;;
+    finder) echo "finder-info-new finder-flow-new finder-info-current finder-flow-current" ;;
     *) echo "$1-new $1-current" ;;
   esac
 }
@@ -130,6 +141,9 @@ option_of() {
     *) echo "--current" ;;
   esac
 }
+bundle_of() {
+  echo "$HOME/Library/Services/$(label_of "$1").workflow"
+}
 entry_path() {
   case $1 in
     dolphin) echo "$data/kio/servicemenus/openinnvim.desktop" ;;
@@ -137,6 +151,8 @@ entry_path() {
     nautilus-*) echo "$data/nautilus/scripts/$(label_of "$1")" ;;
     open-with-*) echo "$data/applications/openinnvim-${1#open-with-}.desktop" ;;
     thunar-*) echo "$config/Thunar/uca.xml" ;;
+    finder-info-*) echo "$(bundle_of "$1")/Contents/Info.plist" ;;
+    finder-flow-*) echo "$(bundle_of "$1")/Contents/document.wflow" ;;
   esac
 }
 entry_mode() {
@@ -148,6 +164,27 @@ entry_mode() {
 # In every format %F stands alone and unquoted: the file manager makes one argument of each path.
 entry_content() {
   case $1 in
+    finder-*)
+      case $1 in
+        finder-info-*) template=Info.plist ;;
+        *) template=document.wflow ;;
+      esac
+      # The path stands between single quotes of a shell, in the text of an XML element: quoted for both, in that order.
+      quoted=$(printf '%s\n' "$core" |
+        sed -e "s/'/'\\\\''/g" -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+      # awk, not sed: the path is put in as it is. It comes last, so nothing in it is taken as a placeholder.
+      OI_NAME=$(label_of "$1") OI_OPTION=$(option_of "$1") OI_CORE=$quoted awk '
+        function put(mark, value, at) {
+          at = index($0, mark)
+          if (at) $0 = substr($0, 1, at - 1) value substr($0, at + length(mark))
+        }
+        {
+          put("@NAME@", ENVIRON["OI_NAME"])
+          put("@OPTION@", ENVIRON["OI_OPTION"])
+          put("@CORE@", ENVIRON["OI_CORE"])
+          print
+        }' "$unix_dir/finder/openinnvim.workflow/Contents/$template"
+      ;;
     dolphin)
       cat <<ENTRY
 [Desktop Entry]
@@ -273,6 +310,7 @@ check_record() {
   if [ ! -f "$record" ] || [ ! -r "$record" ]; then die "$record is not a readable file"; fi
   known_ids='dolphin|nemo-new|nemo-current|nautilus-new|nautilus-current|open-with-new|open-with-current'
   known_ids="$known_ids|thunar-new|thunar-current|thunar-file"
+  known_ids="$known_ids|finder-info-new|finder-flow-new|finder-info-current|finder-flow-current"
   if LC_ALL=C grep -a -q -v -E "^($known_ids)$tab" "$record"; then
     problem "$record has lines that are not from this script; they are ignored"
   fi
@@ -425,9 +463,64 @@ thunar_entries() {
   fi
 }
 
-# 7. Which targets, and whether the user wants them.
+# 7. The Finder: a Quick Action is a bundle of two files, taken or left as a whole.
+finder_bundle() { # new|current
+  bundle=$(bundle_of "finder-$1")
+  recorded=""
+  for id in "finder-info-$1" "finder-flow-$1"; do
+    record_get "$id"
+    if [ "$known" = bad ]; then
+      bad_record "$id" "$bundle"
+      return
+    fi
+    [ "$known" = - ] || recorded=1
+  done
+  [ "$action" = install ] || [ -n "$recorded" ] || return 0
+  for folder in "$bundle" "$bundle/Contents"; do
+    if [ -L "$folder" ] || { [ -e "$folder" ] && [ ! -d "$folder" ]; }; then
+      problem "$bundle left as it is: it is not from openinnvim"
+      return
+    fi
+  done
+  same=0
+  for id in "finder-info-$1" "finder-flow-$1"; do
+    path=$(entry_path "$id")
+    record_get "$id"
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    if [ "$action" = install ] && [ -f "$path" ] && [ ! -L "$path" ]; then
+      entry_content "$id" >"$work/want" || die "cannot read the Quick Action in $unix_dir/finder"
+      if cmp -s "$work/want" "$path"; then
+        same=$((same + 1))
+        continue
+      fi
+    fi
+    if [ "$known" = - ]; then
+      problem "$bundle left as it is: it is not from openinnvim"
+      return
+    elif [ -L "$path" ] || [ ! -f "$path" ] || ! ours "$path"; then
+      problem "$bundle left as it is: it was changed since it was installed"
+      return
+    fi
+  done
+  # A folder of that name without a record is only taken over when it holds exactly what would be written.
+  if [ "$action" = install ] && [ -z "$recorded" ] && [ -e "$bundle" ] && [ "$same" -ne 2 ]; then
+    problem "$bundle left as it is: it is not from openinnvim"
+    return
+  fi
+  for id in "finder-info-$1" "finder-flow-$1"; do
+    if [ "$action" = install ]; then install_file "$id"; else uninstall_file "$id"; fi
+  done
+  # Only empty folders go: what Automator or the user put in besides stays.
+  if [ "$action" = uninstall ] && [ -z "$dry" ]; then
+    rmdir "$bundle/Contents" "$bundle" 2>/dev/null || true
+  fi
+}
+
+# 8. Which targets, and whether the user wants them.
 if [ -z "$targets" ]; then
-  if [ "$action" = install ]; then
+  if [ -n "$mac" ]; then
+    targets=finder
+  elif [ "$action" = install ]; then
     for target in dolphin nemo thunar nautilus; do
       command -v "$target" >/dev/null 2>&1 && targets="$targets $target"
     done
@@ -479,6 +572,11 @@ for target in $targets; do
   fi
   if [ "$target" = thunar ]; then
     thunar_entries
+    continue
+  fi
+  if [ "$target" = finder ]; then
+    finder_bundle new
+    finder_bundle current
     continue
   fi
   for id in $(ids_of "$target"); do
