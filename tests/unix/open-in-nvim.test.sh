@@ -72,14 +72,30 @@ OPENINNVIM_SERVER=/dead NVIM="" FAKE_LIVE=/nowhere OPENINNVIM_TERMINAL="$work/te
 printf '%s\n' -e "$work/nvim" -- "$abs_nasty" "$abs_dash" >"$work/want"
 check "no Neovim: a new one in OPENINNVIM_TERMINAL" "$work/want" "$work/log"
 
+# 3b. The two entries of the menus: --new asks no running Neovim, --current is the default; only the first argument
+# is read as one of them.
+run_mode() { # arguments of the core; the environment is given by the caller
+  rm -f "$work/log"
+  FAKE_LOG="$work/log" OPENINNVIM_NVIM="$work/nvim" OPENINNVIM_TERMINAL="$work/term" OPENINNVIM_SERVER=/live \
+    FAKE_LIVE=/live XDG_RUNTIME_DIR="$work/none" TMPDIR="$work/none" sh "$core" "$@" >"$work/out" 2>&1
+}
+run_mode --new "$nasty"
+printf '%s\n' -e "$work/nvim" -- "$abs_nasty" >"$work/want"
+check "--new starts a new Neovim although one runs" "$work/want" "$work/log"
+run_mode --current "$nasty" --new
+printf '%s\n' --server /live --remote "$abs_nasty" "$(pwd -P)/--new" >"$work/want"
+check "--current uses the running one; a later --new is a file" "$work/want" "$work/log"
+
 # 4. No file: a usage error, nothing started.
 rm -f "$work/log"
 OPENINNVIM_NVIM="$work/nvim" sh "$core" >/dev/null 2>&1
 code=$?
-if [ "$code" -eq 2 ] && [ ! -e "$work/log" ]; then
+OPENINNVIM_NVIM="$work/nvim" sh "$core" --new >/dev/null 2>&1
+code_new=$?
+if [ "$code" -eq 2 ] && [ "$code_new" -eq 2 ] && [ ! -e "$work/log" ]; then
   passed=$((passed + 1)); echo "ok   no file: exit 2, nothing started"
 else
-  failed=$((failed + 1)); echo "FAIL no file: exit $code"
+  failed=$((failed + 1)); echo "FAIL no file: exit $code, with --new $code_new"
 fi
 
 # 5. Nothing of the path reached a shell: the commands in it made no file (here or in the working directory).
