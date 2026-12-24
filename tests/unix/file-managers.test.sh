@@ -1,6 +1,7 @@
 #!/bin/sh
 # tests/unix/file-managers.test.sh -- the installer of the file-manager entries (unix/file-managers) against a throw-away
-# profile: what it writes, what it leaves alone, and what a click on an entry hands to the core (tests/unix/click.py).
+# profile: what it writes, what it leaves alone, and what a click on an entry hands to the core (tests/unix/click.py;
+# for the Quick Actions of the Finder the script in them is run, on macOS also through `automator`).
 # No file manager is started, and the profile of the user is never the target: the test stops before a run whose
 # HOME or XDG folder is not inside its own temporary folder.
 #
@@ -36,7 +37,7 @@ code() { [ "$(cat "$work/code")" = "$1" ]; }
 # The programs the installer may use, and nothing else: no file manager of this machine is found by accident.
 bin="$work/bin"
 mkdir "$bin"
-for tool in sh awk cat chmod cksum cmp dirname grep iconv mkdir mktemp mv rm sed tr python3; do
+for tool in sh awk cat chmod cksum cmp dirname grep iconv mkdir mktemp mv rm rmdir sed tr python3; do
   found=$(command -v "$tool") || continue
   case $found in /*) ;; *) found="/usr/bin/$tool" ;; esac # a shell that has it built in names no path
   ln -s "$found" "$bin/$tool"
@@ -53,7 +54,7 @@ real_state() {
     [ -n "$home" ] || continue
     ls -ld "$home/.config/Thunar/uca.xml" "$home/.local/state/openinnvim" "$home/.local/share/kio/servicemenus/openinnvim.desktop" \
       "$home/.local/share/nemo/actions/"openinnvim* "$home/.local/share/applications/"openinnvim* \
-      "$home/.local/share/nautilus/scripts/Open with Neovim"* 2>/dev/null
+      "$home/.local/share/nautilus/scripts/Open with Neovim"* "$home/Library/Services/Open with Neovim"* 2>/dev/null
   done
   true
 }
@@ -99,28 +100,6 @@ snapshot() {
   (cd "$profile" && find . ! -path './tmp*' -exec ls -ld {} \; && find . -type f -exec cksum {} \;) | sort
 }
 
-# On macOS there is nothing to install; the rest is Linux only.
-tool_dir=$source_dir
-fresh mac
-FAKE_UNAME=Darwin
-snapshot >"$work/before"
-run install --yes dolphin
-snapshot >"$work/after"
-check "macOS: says that there are no entries" has "no entries for macOS"
-check "macOS: changes nothing" cmp -s "$work/before" "$work/after"
-FAKE_UNAME=Linux
-if [ "$(uname -s)" != Linux ]; then
-  echo "skip the rest: the entries are for Linux"
-  echo "$passed passed, $failed failed"
-  [ "$failed" -eq 0 ]
-  exit
-fi
-
-# The installer from a folder with spaces, an umlaut, an apostrophe and shell characters in its name.
-tool_dir="$work/it's (an) ünusual & odd; folder/unix"
-mkdir -p "$tool_dir"
-cp "$source_dir/open-in-nvim" "$source_dir/file-managers" "$source_dir/thunar-uca.py" "$tool_dir"
-
 cat >"$work/nvim" <<'FAKE'
 #!/bin/sh
 if [ "${3:-}" = "--remote-expr" ]; then exit 0; fi
@@ -133,6 +112,168 @@ printf '%s\0' "$@" >"$FAKE_LOG.part"
 mv "$FAKE_LOG.part" "$FAKE_LOG"
 FAKE
 chmod +x "$work/nvim" "$work/term"
+
+# The Quick Actions of the Finder: macOS only for the installer, so `uname` is faked on Linux. The clone lies in a
+# folder with spaces, an umlaut, an apostrophe and characters of XML and of a shell.
+tool_dir="$work/finder <it's> & (odd); ü/unix"
+mkdir -p "$tool_dir/finder/openinnvim.workflow/Contents"
+cp "$source_dir/open-in-nvim" "$source_dir/file-managers" "$tool_dir"
+cp "$source_dir/finder/openinnvim.workflow/Contents/Info.plist" \
+  "$source_dir/finder/openinnvim.workflow/Contents/document.wflow" "$tool_dir/finder/openinnvim.workflow/Contents"
+
+bundle() { echo "$profile/Library/Services/Open with Neovim ($1 instance).workflow"; }
+plist_value() { # file, then the keys and indexes down to the value
+  python3 -I -c 'import plistlib, sys
+value = plistlib.load(open(sys.argv[1], "rb"))
+for key in sys.argv[2:]:
+    value = value[int(key)] if isinstance(value, list) else value[key]
+sys.stdout.write(str(value))' "$@"
+}
+
+FAKE_UNAME=Linux
+fresh "finder on linux"
+run install --yes finder
+check "Linux: the target finder is refused" code 2
+FAKE_UNAME=Darwin
+fresh finder
+snapshot >"$work/before"
+run install --yes nemo
+check "macOS: a target of Linux is refused" code 2
+run install --dry-run
+check "Finder: --dry-run names both files of both entries" [ "$(grep -c '^would create' "$work/out")" -eq 4 ]
+run install
+check "Finder: no terminal, no --yes: exit 2" code 2
+snapshot >"$work/after"
+check "Finder: none of these changed anything" cmp -s "$work/before" "$work/after"
+
+run install --yes
+check "Finder: install, exit 0" code 0
+check "Finder: four lines in the record" [ "$(grep -c '^finder-' "$record")" -eq 4 ]
+for mode in new current; do
+  check "Finder, $mode: the name of the menu" \
+    [ "$(plist_value "$(bundle $mode)/Contents/Info.plist" NSServices 0 NSMenuItem default)" = "Open with Neovim ($mode instance)" ]
+  check "Finder, $mode: the selection comes as arguments" \
+    [ "$(plist_value "$(bundle $mode)/Contents/document.wflow" actions 0 action ActionParameters inputMethod)" = 1 ]
+done
+snapshot >"$work/before"
+run install --yes finder
+snapshot >"$work/after"
+check "Finder: install again changes nothing" cmp -s "$work/before" "$work/after"
+
+# What a click runs: the script of the workflow, with the selected paths as its arguments.
+files="$work/finder files"
+mkdir "$files"
+newline='line
+break'
+# shellcheck disable=SC2016 # not to be expanded
+set -- "$files/with space" "$files/it's" "$files/double \"quoted\"" "$files/<a & b>" "$files/@CORE@" \
+  "$files/\$HOME \`touch pwned\` \$(touch pwned)" "$files/back\\slash" "$files/*" "$files/-x"
+for mode in new current; do
+  script=$(plist_value "$(bundle $mode)/Contents/document.wflow" actions 0 action ActionParameters COMMAND_STRING)
+  rm -f "$work/log"
+  (cd "$files" && in_profile sh -c "$script" - "$@") >"$work/out" 2>&1
+  if [ "$mode" = new ]; then
+    printf '%s\0' -e "$work/nvim" -- "$@" >"$work/want"
+  else
+    printf '%s\0' --server /live --remote "$@" >"$work/want"
+  fi
+  check "Finder, $mode: every name reaches Neovim as it is" cmp -s "$work/want" "$work/log"
+done
+script=$(plist_value "$(bundle new)/Contents/document.wflow" actions 0 action ActionParameters COMMAND_STRING)
+rm -f "$work/log"
+in_profile sh -c "$script" - "$files/$newline" >"$work/out" 2>&1
+printf '%s\0' -e "$work/nvim" -- "$files/$newline" >"$work/want"
+check "Finder, new: a line break in a name" cmp -s "$work/want" "$work/log"
+check "Finder: nothing of a name was run" [ -z "$(find "$work" -name 'pwned')" ]
+
+# A Quick Action the user changed stays whole, with both its files.
+echo "<!-- mine -->" >>"$(bundle new)/Contents/document.wflow"
+snapshot >"$work/before"
+run install --yes
+check "Finder: a changed one is not overwritten" code 1
+check "Finder: and it is named" has "it was changed since it was installed"
+run uninstall --yes
+check "Finder: a changed one is not removed" code 1
+check "Finder: both its files stay" \
+  [ -f "$(bundle new)/Contents/Info.plist" -a -f "$(bundle new)/Contents/document.wflow" ]
+check "Finder: the other one is gone, with its folders" [ ! -e "$(bundle current)" ]
+
+# A Quick Action of the same name that is not ours gets nothing, not even the file it lacks.
+fresh "finder foreign"
+mkdir -p "$(bundle new)/Contents"
+echo mine >"$(bundle new)/Contents/document.wflow"
+run install --yes
+check "Finder: a foreign one is left alone" code 1
+check "Finder: nothing was added to it" [ "$(ls "$(bundle new)/Contents")" = document.wflow ]
+check "Finder: nor changed" [ "$(cat "$(bundle new)/Contents/document.wflow")" = mine ]
+check "Finder: the other one is installed" [ -f "$(bundle current)/Contents/document.wflow" ]
+: >"$(bundle current)/Contents/added"
+: >"$profile/Library/Services/other"
+run uninstall --yes
+check "Finder: uninstall leaves what was added" [ -f "$(bundle current)/Contents/added" ]
+check "Finder: and removes its own files" [ ! -e "$(bundle current)/Contents/document.wflow" ]
+check "Finder: and leaves other files" [ -f "$profile/Library/Services/other" -a -f "$(bundle new)/Contents/document.wflow" ]
+check "Finder: the record is gone" [ ! -e "$record" ]
+
+# A link in the place of a bundle is not followed.
+fresh "finder link"
+mkdir -p "$profile/Library/Services" "$profile/elsewhere"
+ln -s "$profile/elsewhere" "$(bundle new)"
+run install --yes
+check "Finder: a link is left alone" [ "$(ls -A "$profile/elsewhere")" = "" ]
+
+# A folder of the clone that menu entries cannot hold.
+fresh "finder clone"
+good_dir=$tool_dir
+# shellcheck disable=SC2016 # not to be expanded
+tool_dir="$work/"'clone $(touch pwned)/unix'
+mkdir -p "$tool_dir"
+cp "$source_dir/open-in-nvim" "$source_dir/file-managers" "$tool_dir"
+run install --yes
+check "Finder: a folder of the clone with a \$ is refused" code 1
+check "Finder: nothing was written for it" [ ! -e "$profile/Library" ]
+tool_dir=$good_dir
+
+# On a Mac itself: the files pass plutil, and Automator runs the Quick Action. The core of this copy only writes down
+# what it got, so no Neovim and no terminal is involved.
+if [ "$(uname -s)" = Darwin ]; then
+  fresh "finder automator"
+  tool_dir="$work/automator it's & <co>/unix"
+  mkdir -p "$tool_dir"
+  cp -R "$source_dir/file-managers" "$source_dir/finder" "$tool_dir"
+  cat >"$tool_dir/open-in-nvim" <<'LOGGER'
+#!/bin/sh
+printf '%s\0' "$@" >"$(dirname "$0")/log"
+LOGGER
+  chmod +x "$tool_dir/open-in-nvim"
+  run install --yes
+  for mode in new current; do
+    check "Finder, $mode: plutil accepts both files" \
+      plutil -lint -s "$(bundle $mode)/Contents/Info.plist" "$(bundle $mode)/Contents/document.wflow"
+    selected="$files/a file, it's \$HOME"
+    : >"$selected"
+    rm -f "$tool_dir/log"
+    automator -i "$selected" "$(bundle $mode)" >"$work/out" 2>&1
+    printf '%s\0' "--$mode" "$selected" >"$work/want"
+    check "Finder, $mode: Automator hands the selected file to the core" cmp -s "$work/want" "$tool_dir/log"
+  done
+fi
+
+real_state >"$work/real-after"
+check "the real profile was not touched (Finder)" cmp -s "$work/real-before" "$work/real-after"
+
+FAKE_UNAME=Linux
+if [ "$(uname -s)" != Linux ]; then
+  echo "skip the rest: those entries are for Linux"
+  echo "$passed passed, $failed failed"
+  [ "$failed" -eq 0 ]
+  exit
+fi
+
+# The installer from a folder with spaces, an umlaut, an apostrophe and shell characters in its name.
+tool_dir="$work/it's (an) ünusual & odd; folder/unix"
+mkdir -p "$tool_dir"
+cp "$source_dir/open-in-nvim" "$source_dir/file-managers" "$source_dir/thunar-uca.py" "$tool_dir"
 
 dolphin_entry() { echo "$xdg_data/kio/servicemenus/openinnvim.desktop"; }
 nemo_entry() { echo "$xdg_data/nemo/actions/openinnvim-$1.nemo_action"; }

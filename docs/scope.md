@@ -18,9 +18,10 @@
 ## Does not
 
 - **It is not a Neovim plugin.** It adds nothing to your editor; it talks to it.
-- **No Finder entries.** On Linux and macOS a small script does the job of
-  `OpenInNvim.exe`, and on Linux an installer puts it into the file managers
-  ([unix.md](unix.md)); for the Finder there is no entry yet.
+- **No Finder Sync extension.** On Linux and macOS a small script does the job of
+  `OpenInNvim.exe`, and an installer puts it into the file managers of Linux and,
+  as Quick Actions, into the Finder ([unix.md](unix.md)); the Finder ones are not
+  yet tried on a desktop.
 - **No Windows 11 top-level menu entry.** Registry-based entries live in the classic
   menu (**Show more options**). A top-level entry would need a shell extension.
 - **No other editors.** Instances of other Windows users and other logon sessions are
