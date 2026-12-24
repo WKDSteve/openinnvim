@@ -258,6 +258,18 @@ abs_all() { # sets the arguments of the caller through `eval`: each name with it
 }
 eval "set -- $(abs_all "$@") '$files/a folder'"
 for mode in new current; do
+  if [ "$mode" = current ]; then
+    # The core refuses a line break for a running Neovim (open-in-nvim.test.sh): the rest goes without that name.
+    click thunar "$uca" current "$@"
+    check "current: with a line break in a name nothing is opened" [ ! -e "$work/log" ]
+    check "current: and the reason is named" has "line break"
+    count=$#
+    while [ "$count" -gt 0 ]; do
+      [ "$1" = "$files/$newline" ] || set -- "$@" "$1"
+      shift
+      count=$((count - 1))
+    done
+  fi
   expect "$mode" "$@" >"$work/want"
   for kind in dolphin dolphin-sh; do
     click "$kind" "$(dolphin_entry)" "$mode" "$@"
@@ -278,8 +290,10 @@ for mode in new current; do
   fi
   # Nautilus: names relative to its working directory, as arguments.
   rm -f "$work/log"
-  (cd "$files" && in_profile "$(nautilus_entry "$mode")" "with space" "it's" "-x" "--new" "$newline" "a folder") >"$work/out" 2>&1
-  expect "$mode" "$files/with space" "$files/it's" "$files/-x" "$files/--new" "$files/$newline" "$files/a folder" >"$work/want"
+  last=$newline
+  [ "$mode" = new ] || last="with space"
+  (cd "$files" && in_profile "$(nautilus_entry "$mode")" "it's" "-x" "--new" "a folder" "$last") >"$work/out" 2>&1
+  expect "$mode" "$files/it's" "$files/-x" "$files/--new" "$files/a folder" "$files/$last" >"$work/want"
   reached "nautilus, $mode: arguments"
   expect "$mode" "$files/with space" "$files/it's" >"$work/want"
   click nemo5 "$(nemo_entry "$mode")" "$mode" "$files/with space" "$files/it's"

@@ -25,8 +25,9 @@ one against its own working directory, and an absolute path never starts with `-
 (`--remote` takes no `--`: it would open a buffer named `--`). Terminal.app is the one exception that
 only takes text; there AppleScript quotes each path itself (`quoted form of`).
 
-One name does not survive step 1: with a line break in it, `nvim --remote` itself opens the part before the break (seen
-with 0.12.2). Use the new instance for such a file.
+A name with a line break cannot go to a running Neovim: `nvim --remote` would open the part before the break, another
+file (seen with 0.12.2). When a running one takes the files and a name has a line break in it, none of them is opened,
+the reason goes to stderr and the exit code is 1. `--new` opens such a file.
 
 `OPENINNVIM_NVIM` names the `nvim` program (default `nvim` on `PATH`).
 
@@ -76,6 +77,8 @@ on the system the entry would become one. If your system has no default for `tex
 Every file manager makes one argument of each path, so spaces, umlauts, quotes, `%`, `$`, a leading `-`, a line break,
 several files and folders arrive as they are. The exceptions:
 
+- **A line break** in a name: *current instance* opens nothing when a Neovim runs (above), and most file managers do not
+  show the reason. *New instance* opens the file.
 - **Nemo before 6** (seen in the source of 5.2) escapes only quotes and spaces: a name with a backslash, a tab or a line
   break arrives wrong.
 - **Nautilus** gives no arguments in a view that is no folder; the script then reads
