@@ -89,6 +89,16 @@ if [ "$mode" = current ] && [ -z "$server" ]; then
 fi
 
 if [ -n "$server" ]; then
+  # `nvim --remote` opens only the part of a name before a line break, which is another file: open nothing instead.
+  for path in "$@"; do
+    case $path in
+      *'
+'*)
+        echo "open-in-nvim: a running Neovim cannot be given a name with a line break, nothing was opened (--new can): $path" >&2
+        exit 1
+        ;;
+    esac
+  done
   exec "$nvim_bin" --server "$server" --remote "$@"
 fi
 

@@ -86,7 +86,21 @@ run_mode --current "$nasty" --new
 printf '%s\n' --server /live --remote "$abs_nasty" "$(pwd -P)/--new" >"$work/want"
 check "--current uses the running one; a later --new is a file" "$work/want" "$work/log"
 
-# 3c. xfce4-terminal takes the rest of the line as the command only after -x (-e wants it as one string).
+# 3c. A line break in a name: --remote would open another file, so nothing is opened; a new Neovim takes the name.
+broken='line
+break'
+run_mode --current "$nasty" "$broken"
+code=$?
+if [ "$code" -eq 1 ] && [ ! -e "$work/log" ] && grep -q "line break" "$work/out"; then
+  passed=$((passed + 1)); echo "ok   a line break in a name: the running Neovim gets nothing, the reason is named"
+else
+  failed=$((failed + 1)); echo "FAIL a line break in a name with a running Neovim: exit $code"
+fi
+run_mode --new "$broken"
+printf '%s\n' -e "$work/nvim" -- "$(pwd -P)/$broken" >"$work/want"
+check "a line break in a name: --new passes it on" "$work/want" "$work/log"
+
+# 3d. xfce4-terminal takes the rest of the line as the command only after -x (-e wants it as one string).
 mkdir "$work/xfce"
 shell=$(command -v sh)
 sed "1s|.*|#!$shell|" "$work/term" >"$work/xfce/xfce4-terminal"
