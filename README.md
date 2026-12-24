@@ -68,7 +68,7 @@ each page answers.
 - [What it does and what not](docs/scope.md)
 - [Why it does it that way](docs/architecture.md) — one compiled program, RPC over the default pipe, the trust check, and why a path is never command text.
 - [Troubleshooting](docs/troubleshooting.md) — "nothing happens", wrong instance, folder does not open in the tree.
-- [Linux and macOS](docs/unix.md) — the core `unix/open-in-nvim` (running instance by its socket, else a new one in a terminal); the file-manager entries are still to come.
+- [Linux and macOS](docs/unix.md) — the core `unix/open-in-nvim` (running instance by its socket, else a new one in a terminal); `unix/file-managers` puts the entries into Dolphin, Nemo, Thunar, Nautilus and "Open with".
 - [Contributing](docs/CONTRIBUTING.md) — development setup, the build and the test suite.
 - [Feedback](https://github.com/WKDSteve/openinnvim/issues)
 
