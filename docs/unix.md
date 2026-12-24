@@ -1,12 +1,15 @@
 # Linux and macOS: the core
 
 On Windows the Explorer entries run `OpenInNvim.exe`. On Linux and macOS the same job is a small POSIX script,
-[`unix/open-in-nvim`](../unix/open-in-nvim): the entries of a file manager (Dolphin, Nemo, Thunar, Nautilus, the Quick
-Action of the Finder) will only call it with the selected paths. Those entries are not part of the repository yet.
+[`unix/open-in-nvim`](../unix/open-in-nvim): the entries of a file manager only call it with the selected paths. For
+Linux, [`unix/file-managers`](#the-entries-of-the-file-managers) puts them in; for the Finder there are none yet.
 
 ```sh
-unix/open-in-nvim <file>...
+unix/open-in-nvim [--current|--new] <file>...
 ```
+
+`--current` (the default) is the entry "Open with Neovim (current instance)": step 1, and step 2 when no Neovim runs.
+`--new` is "Open with Neovim (new instance)": always step 2. Both are read only as the first argument.
 
 1. **The running Neovim.** Asked in this order, and taken only when Neovim answers on it (`nvim --server <address>
    --remote-expr 1`): `$OPENINNVIM_SERVER` (an address you name, e.g. the one you start Neovim with: `nvim --listen
@@ -22,7 +25,89 @@ one against its own working directory, and an absolute path never starts with `-
 (`--remote` takes no `--`: it would open a buffer named `--`). Terminal.app is the one exception that
 only takes text; there AppleScript quotes each path itself (`quoted form of`).
 
+One name does not survive step 1: with a line break in it, `nvim --remote` itself opens the part before the break (seen
+with 0.12.2). Use the new instance for such a file.
+
 `OPENINNVIM_NVIM` names the `nvim` program (default `nvim` on `PATH`).
 
+## The entries of the file managers
+
+```sh
+unix/file-managers install --dry-run    # shows what it would write
+unix/file-managers install              # asks for each file manager it finds
+unix/file-managers uninstall
+```
+
+Two entries as on Windows, *Open with Neovim (new instance)* and *Open with Neovim (current instance)*, each a small
+file of the user that runs `unix/open-in-nvim` **in this folder**: after moving the clone, run `install` again. Targets
+can be named (`install nemo thunar`); without one it takes what it finds on `PATH`, or `open-with` when it finds none.
+Without a terminal nothing changes unless `--yes` is given. On macOS it says that there is nothing to install.
+
+| Target | Written | Where it shows |
+| --- | --- | --- |
+| `dolphin` | `~/.local/share/kio/servicemenus/openinnvim.desktop`, executable | context menu; files and folders |
+| `nemo` | `~/.local/share/nemo/actions/openinnvim-{new,current}.nemo_action` | context menu; files and folders |
+| `thunar` | two actions in `~/.config/Thunar/uca.xml` | context menu; files and folders; local ones only |
+| `nautilus` | two scripts in `~/.local/share/nautilus/scripts` | context menu, *Scripts*; files and folders |
+| `open-with` | `~/.local/share/applications/openinnvim-{new,current}.desktop` | "Open with"; text files, no folders |
+
+`XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are respected.
+
+**What it leaves alone.** Every entry is recorded with its checksum in `~/.local/state/openinnvim/file-managers`.
+`uninstall` removes exactly the recorded entries. A file you changed since stays and is named, and so does a file of the
+same name that is not from openinnvim. Which file an entry is stands in the script, not in the record, so a damaged
+record cannot make it delete anything else. Exit codes: 0 done, 1 something was left alone or failed, 2 wrong usage or
+no terminal and no `--yes`.
+
+**Thunar** keeps all actions in one file, which is yours. It is edited with `python3` (standard library only; without
+it Thunar is skipped with a message): the two actions are inserted, everything else stays byte for byte, a symlink and
+the file mode stay, and the old file is copied to `~/.local/state/openinnvim/backup` before every change. A file that is
+not valid UTF-8 XML, declares entities, is write-protected or has hard links is not touched. If you have no `uca.xml`
+yet, the new one starts with the actions of `/etc/xdg/Thunar/uca.xml`, because Thunar no longer reads that one then.
+
+**Open with** never makes itself the default: it writes no `mimeapps.list` and does not run
+`update-desktop-database`. GLib programs (GNOME, Xfce) list it for text files only once that cache is built, by you or
+by the next program that installs a menu entry for you; until then it can only be found among all applications. The files name only
+`text/plain`, no other type and no folders: the folder of the user is searched first, so for a type without a default
+on the system the entry would become one. If your system has no default for `text/plain`, set one yourself.
+
+### What reaches Neovim
+
+Every file manager makes one argument of each path, so spaces, umlauts, quotes, `%`, `$`, a leading `-`, a line break,
+several files and folders arrive as they are. The exceptions:
+
+- **Nemo before 6** (seen in the source of 5.2) escapes only quotes and spaces: a name with a backslash, a tab or a line
+  break arrives wrong.
+- **Nautilus** gives no arguments in a view that is no folder; the script then reads
+  `NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`, one path per line. If a name has a line break in it, it opens nothing.
+- **Files that are not local** (a server, a phone): Nautilus gives a script no path for them, and Thunar does not show
+  the actions. What Dolphin and Nemo do with them was not tried.
+- **The folder of the clone** must not have `"`, `` ` ``, `$`, `\`, `%`, `=` or a control character in its path;
+  `install` refuses it. The programs that read the entries disagree on these.
+
+Where this comes from: [KDE: service menus](https://develop.kde.org/docs/apps/dolphin/service-menus/) and the sources of
+KIO (`desktopexecparser.cpp`, `kfileitemactions.cpp`); the
+[desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html) and
+GLib (`gdesktopappinfo.c`);
+[Nemo's sample action](https://github.com/linuxmint/nemo/blob/master/files/usr/share/nemo/actions/sample.nemo_action)
+and `nemo-action.c`; [Thunar: custom actions](https://docs.xfce.org/xfce/thunar/custom-actions) and
+`thunar-uca-model.c` (4.18); [Nautilus scripts](https://wiki.ubuntu.com/NautilusScriptsHowto) and
+`nautilus-files-view.c`.
+
+### Check by hand
+
+The tests imitate the file managers; none of them was started. For each one you use:
+
+1. `unix/file-managers install --dry-run`, then `install`. Open a new window; Thunar reads its actions only at the start
+   (`thunar -q`, then open it again), Nautilus may want its scripts folder opened once.
+2. Right-click a file: both entries are there. *New instance* opens a terminal with a new Neovim.
+3. With a Neovim running, *current instance* opens the file there; without one, in a new Neovim.
+4. The same with a file named `it's 100% ä.txt`, with two files at once, and with a folder.
+5. Thunar: your own actions are still there. Change one in *Configure custom actions*, then `uninstall`: yours stay.
+6. Open with: a double-click on a text file still opens the program it opened before.
+7. `unix/file-managers uninstall`: the entries are gone after a new window.
+
 Tests: `sh tests/unix/open-in-nvim.test.sh` (a fake `nvim` and terminal, and on Linux and macOS a real Neovim on its
-own socket); CI: `.github/workflows/unix-core.yml` on Ubuntu and macOS.
+own socket); `sh
+tests/unix/file-managers.test.sh` (the installer against a throw-away profile; what a click hands over is imitated by
+`tests/unix/click.py`, and "Open with" also runs through the real GLib where `gio` is there); CI: `.github/workflows/unix-core.yml` on Ubuntu and macOS.

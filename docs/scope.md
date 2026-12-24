@@ -18,8 +18,9 @@
 ## Does not
 
 - **It is not a Neovim plugin.** It adds nothing to your editor; it talks to it.
-- **No Linux or macOS.** The context-menu variants for Linux file managers are a
-  separate piece of the author's dotfiles, not part of this repository.
+- **No Finder entries.** On Linux and macOS a small script does the job of
+  `OpenInNvim.exe`, and on Linux an installer puts it into the file managers
+  ([unix.md](unix.md)); for the Finder there is no entry yet.
 - **No Windows 11 top-level menu entry.** Registry-based entries live in the classic
   menu (**Show more options**). A top-level entry would need a shell extension.
 - **No other editors.** Instances of other Windows users and other logon sessions are
