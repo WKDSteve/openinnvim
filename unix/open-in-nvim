@@ -3,9 +3,10 @@
 # runs, else in a new Neovim in a terminal. The adapters of the file managers (Dolphin, Nemo, Thunar, Nautilus, the
 # Quick Action of the Finder) only call this script with the paths; it is the counterpart of OpenInNvim.exe on Windows.
 #
-#   open-in-nvim <file>...
+#   open-in-nvim [--current|--new] <file>...
 #
-# A running Neovim is found in this order: $OPENINNVIM_SERVER (an address the user names), $NVIM (set inside a
+# `--current` (the default) and `--new` are the two entries of the menus, read only as the first argument (a file of
+# that name is `./--new`). `--new` always starts a new Neovim and asks no running one. For `--current` a running Neovim is found in this order: $OPENINNVIM_SERVER (an address the user names), $NVIM (set inside a
 # terminal of Neovim), then the sockets Neovim makes by itself (`$XDG_RUNTIME_DIR/nvim.*`, `${TMPDIR:-/tmp}/nvim.*`),
 # the newest first. An address counts only when Neovim answers on it (`--remote-expr 1`). The files go to it with
 # `nvim --server <address> --remote`. Without one, a new Neovim starts in $OPENINNVIM_TERMINAL (a program that takes
@@ -21,6 +22,12 @@ set -u
 set -f # no globbing of the socket list below
 
 nvim_bin=${OPENINNVIM_NVIM:-nvim}
+
+mode=current
+case ${1:-} in
+  --new) mode=new; shift ;;
+  --current) shift ;;
+esac
 
 if [ "$#" -eq 0 ]; then
   echo "open-in-nvim: no file given" >&2
@@ -58,12 +65,12 @@ own_sockets() {
 
 server=""
 for candidate in "${OPENINNVIM_SERVER:-}" "${NVIM:-}"; do
-  if answers "$candidate"; then
+  if [ "$mode" = current ] && answers "$candidate"; then
     server=$candidate
     break
   fi
 done
-if [ -z "$server" ]; then
+if [ "$mode" = current ] && [ -z "$server" ]; then
   sockets=$(own_sockets)
   if [ -n "$sockets" ]; then
     # one socket per line: read them without word splitting on spaces
@@ -85,7 +92,7 @@ if [ -n "$server" ]; then
   exec "$nvim_bin" --server "$server" --remote "$@"
 fi
 
-# No Neovim runs: a new one in a terminal.
+# No Neovim runs, or a new one is wanted: start it in a terminal.
 if [ -n "${OPENINNVIM_TERMINAL:-}" ]; then
   exec "$OPENINNVIM_TERMINAL" -e "$nvim_bin" -- "$@"
 fi
@@ -113,5 +120,5 @@ on run argv
 end run
 APPLESCRIPT
 fi
-echo "open-in-nvim: no Neovim runs and no terminal was found (set OPENINNVIM_TERMINAL)" >&2
+echo "open-in-nvim: no terminal was found for a new Neovim (set OPENINNVIM_TERMINAL)" >&2
 exit 1
