@@ -1,7 +1,8 @@
 name: unix core
 
 # The core of Linux and macOS (unix/open-in-nvim) against a fake nvim and a real one on its own socket
-# (tests/unix/open-in-nvim.test.sh). The Windows launcher has its own tests in release.yml.
+# (tests/unix/open-in-nvim.test.sh), and the installer of the Linux file-manager entries against a throw-away profile
+# (tests/unix/file-managers.test.sh; no file manager is started). The Windows launcher has its own tests in release.yml.
 
 on:
   push:
@@ -27,8 +28,9 @@ jobs:
         with:
           persist-credentials: false
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq neovim shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq neovim shellcheck desktop-file-utils libglib2.0-bin
       - if: runner.os == 'macOS'
         run: brew install neovim shellcheck
-      - run: shellcheck -s sh unix/open-in-nvim tests/unix/open-in-nvim.test.sh
+      - run: shellcheck -s sh unix/open-in-nvim unix/file-managers tests/unix/open-in-nvim.test.sh tests/unix/file-managers.test.sh
       - run: sh tests/unix/open-in-nvim.test.sh
+      - run: sh tests/unix/file-managers.test.sh

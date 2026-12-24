@@ -86,6 +86,16 @@ run_mode --current "$nasty" --new
 printf '%s\n' --server /live --remote "$abs_nasty" "$(pwd -P)/--new" >"$work/want"
 check "--current uses the running one; a later --new is a file" "$work/want" "$work/log"
 
+# 3c. xfce4-terminal takes the rest of the line as the command only after -x (-e wants it as one string).
+mkdir "$work/xfce"
+shell=$(command -v sh)
+sed "1s|.*|#!$shell|" "$work/term" >"$work/xfce/xfce4-terminal"
+chmod +x "$work/xfce/xfce4-terminal"
+rm -f "$work/log"
+FAKE_LOG="$work/log" OPENINNVIM_NVIM="$work/nvim" OPENINNVIM_TERMINAL="" PATH="$work/xfce" "$shell" "$core" --new "$nasty"
+printf '%s\n' -x "$work/nvim" -- "$abs_nasty" >"$work/want"
+check "xfce4-terminal gets the command after -x" "$work/want" "$work/log"
+
 # 4. No file: a usage error, nothing started.
 rm -f "$work/log"
 OPENINNVIM_NVIM="$work/nvim" sh "$core" >/dev/null 2>&1
