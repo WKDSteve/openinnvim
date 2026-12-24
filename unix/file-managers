@@ -1,0 +1,489 @@
+#!/bin/sh
+# unix/file-managers -- puts the two entries of openinnvim ("Open with Neovim (new instance)" and "... (current
+# instance)") into the menus of the Linux file managers of this user, and takes them out again. Every entry is a thin
+# file that only runs unix/open-in-nvim of this folder with the selected paths as arguments.
+#
+#   file-managers install   [--dry-run] [--yes] [<target>...]
+#   file-managers uninstall [--dry-run] [--yes] [<target>...]
+#
+# Targets: dolphin, nemo, thunar, nautilus, open-with (.desktop files for "Open with" of any other file manager).
+# Without a target, install takes the file managers it finds, or open-with when it finds none; uninstall takes all.
+# It asks before each target. Without a terminal it changes nothing unless --yes is given. --dry-run only shows.
+#
+# What was put in is recorded in ${XDG_STATE_HOME:-~/.local/state}/openinnvim/file-managers, one line per entry:
+# `<id><tab><checksum><tab><path>`. The path in the record is only compared, never used: which file an id stands for
+# is fixed here (entry_path), so no record can make this script delete anything else. A file is replaced or removed
+# only while its checksum is the recorded one and it carries our mark; else it is the user's and stays.
+#
+# Exit codes: 0 done (or nothing to do), 1 something was left alone or failed (it is named), 2 wrong usage, or no
+# terminal and no --yes.
+
+set -u
+set -f # no globbing: no path here is a pattern
+umask 077
+
+tab=$(printf '\t')
+mark='Made by openinnvim (unix/file-managers)'
+problems=0
+
+usage() {
+  echo "usage: file-managers install|uninstall [--dry-run] [--yes] [dolphin|nemo|thunar|nautilus|open-with]..." >&2
+  exit 2
+}
+problem() {
+  echo "file-managers: $*" >&2
+  problems=1
+}
+die() {
+  echo "file-managers: $*" >&2
+  exit 1
+}
+
+# 1. The arguments.
+action=${1:-}
+case $action in
+  install | uninstall) shift ;;
+  *) usage ;;
+esac
+dry=""
+yes=""
+targets=""
+for argument in "$@"; do
+  case $argument in
+    --dry-run) dry=1 ;;
+    --yes) yes=1 ;;
+    dolphin | nemo | thunar | nautilus | open-with)
+      case " $targets " in
+        *" $argument "*) ;;
+        *) targets="$targets $argument" ;;
+      esac
+      ;;
+    *) usage ;;
+  esac
+done
+
+if [ "$(uname -s)" = Darwin ]; then
+  echo "file-managers: there are no entries for macOS: the Finder has none of these menus. Nothing was changed."
+  exit 0
+fi
+
+# 2. The folders. The specification has relative XDG paths ignored.
+case ${HOME:-} in
+  /*) ;;
+  *) die "HOME is not an absolute path" ;;
+esac
+xdg() { # value, default
+  case $1 in
+    /*) printf '%s\n' "$1" ;;
+    *) printf '%s\n' "$2" ;;
+  esac
+}
+data=$(xdg "${XDG_DATA_HOME:-}" "$HOME/.local/share")
+config=$(xdg "${XDG_CONFIG_HOME:-}" "$HOME/.config")
+state=$(xdg "${XDG_STATE_HOME:-}" "$HOME/.local/state")/openinnvim
+record="$state/file-managers"
+unix_dir=$(cd "$(dirname "$0")" && pwd -P) || die "cannot find the folder of this script"
+core="$unix_dir/open-in-nvim"
+
+has_control() {
+  [ "$(printf '%s' "$1" | LC_ALL=C tr -d '\001-\037\177')" != "$1" ]
+}
+if has_control "$data$config$state"; then
+  die "a folder of the user profile has a control character in its name"
+fi
+
+if [ "$action" = install ]; then
+  if [ ! -f "$core" ] || [ ! -x "$core" ]; then die "$core is missing or not executable"; fi
+  # The path is written into desktop files, shell lines and XML. Quoting covers spaces and the rest, but the programs
+  # that read them disagree on these characters (GLib looks up a program with `%%` literally, the desktop entry
+  # specification forbids `=`), so an entry would silently not work.
+  case $core in
+    *[\"\`\$\\%=]*) die "the path $core has one of \" \` \$ \\ % = in it, which menu entries cannot hold; move the folder" ;;
+  esac
+  has_control "$core" && die "the path of this folder has a control character in it; move the folder"
+  if command -v iconv >/dev/null 2>&1 && ! printf '%s' "$core" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; then
+    die "the path of this folder is not UTF-8, which menu entries have to be; move the folder"
+  fi
+fi
+
+work=$(mktemp -d) || die "no temporary folder"
+pending="" # the temporary file next to the one being written
+trap 'rm -rf "$work"; [ -z "$pending" ] || rm -f "$pending"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# 3. The entries: which ids a target has, and for an id its file, its mode and its content.
+ids_of() {
+  case $1 in
+    dolphin) echo "dolphin" ;;
+    *) echo "$1-new $1-current" ;;
+  esac
+}
+label_of() {
+  case $1 in
+    *-new) echo "Open with Neovim (new instance)" ;;
+    *) echo "Open with Neovim (current instance)" ;;
+  esac
+}
+option_of() {
+  case $1 in
+    *-new) echo "--new" ;;
+    *) echo "--current" ;;
+  esac
+}
+entry_path() {
+  case $1 in
+    dolphin) echo "$data/kio/servicemenus/openinnvim.desktop" ;;
+    nemo-*) echo "$data/nemo/actions/openinnvim-${1#nemo-}.nemo_action" ;;
+    nautilus-*) echo "$data/nautilus/scripts/$(label_of "$1")" ;;
+    open-with-*) echo "$data/applications/openinnvim-${1#open-with-}.desktop" ;;
+    thunar-*) echo "$config/Thunar/uca.xml" ;;
+  esac
+}
+entry_mode() {
+  case $1 in
+    dolphin | nautilus-*) echo 755 ;; # KIO refuses a service menu of the user without it; Nautilus runs only scripts
+    *) echo 644 ;;
+  esac
+}
+# In every format %F stands alone and unquoted: the file manager makes one argument of each path.
+entry_content() {
+  case $1 in
+    dolphin)
+      cat <<ENTRY
+[Desktop Entry]
+# $mark
+Type=Service
+MimeType=application/octet-stream;inode/directory;
+Actions=openinnvim-new;openinnvim-current;
+X-KDE-Priority=TopLevel
+
+[Desktop Action openinnvim-new]
+Name=$(label_of x-new)
+Icon=nvim
+Exec="$core" --new %F
+
+[Desktop Action openinnvim-current]
+Name=$(label_of x-current)
+Icon=nvim
+Exec="$core" --current %F
+ENTRY
+      ;;
+    nemo-*)
+      # No Quote: Nemo 6 then escapes every special character of a path itself. Older ones escape only the quotes,
+      # and the spaces with EscapeSpaces (which Nemo 6 ignores).
+      cat <<ENTRY
+[Nemo Action]
+# $mark
+Name=$(label_of "$1")
+Comment=$(label_of "$1")
+Exec="$core" $(option_of "$1") %F
+Icon-Name=nvim
+Selection=notnone
+Extensions=any;
+EscapeSpaces=true
+ENTRY
+      ;;
+    open-with-*)
+      # Only text/plain: with a longer list, or with folders, this file could become the default of a type for which
+      # the system names none, because the folder of the user is looked at first.
+      cat <<ENTRY
+[Desktop Entry]
+# $mark
+Type=Application
+Name=$(label_of "$1")
+Icon=nvim
+Exec="$core" $(option_of "$1") %F
+Terminal=false
+MimeType=text/plain;
+ENTRY
+      ;;
+    nautilus-*)
+      quoted=$(printf '%s\n' "$core" | sed "s/'/'\\\\''/g")
+      cat <<ENTRY
+#!/bin/sh
+# $mark
+core='$quoted'
+option=$(option_of "$1")
+ENTRY
+      cat <<'ENTRY'
+# Nautilus hands over the selection as arguments, relative to the folder it shows, which is the working directory.
+[ "$#" -eq 0 ] || exec "$core" "$option" "$@"
+# Without arguments (a view that is no folder) there is only the list of paths, one per line. A name with a line break
+# cannot be told from two names there; the list of URIs, where it is %0A, then has fewer lines, and nothing is opened.
+paths=${NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}
+uris=${NAUTILUS_SCRIPT_SELECTED_URIS:-}
+if [ -z "$paths" ]; then
+  echo "openinnvim: no local file is selected" >&2
+  exit 1
+fi
+if [ "$(printf '%s\n' "$paths" | grep -c .)" -ne "$(printf '%s\n' "$uris" | grep -c .)" ]; then
+  echo "openinnvim: a selected name has a line break in it" >&2
+  exit 1
+fi
+set -f
+IFS='
+'
+# shellcheck disable=SC2086 # split at the line ends only
+exec "$core" "$option" $paths
+ENTRY
+      ;;
+  esac
+}
+
+# 4. The record.
+checksum() {
+  cksum <"$1" | awk '{ print $1 "-" $2 }'
+}
+# Sets `known` to the recorded checksum of the id $1, to `-` when there is none, or to `bad` when the record is no
+# help: two lines, no checksum, or another path than the one this id has now.
+record_get() {
+  known=-
+  [ -e "$record" ] || return 0
+  lines=$(LC_ALL=C sed -n "s/^$1$tab//p" "$record")
+  [ -n "$lines" ] || return 0
+  known=${lines%%"$tab"*}
+  case $1 in
+    thunar-file) pattern='^created$' ;;
+    thunar-*) pattern='^[0-9a-f]\{64\}$' ;;
+    *) pattern='^[0-9][0-9]*-[0-9][0-9]*$' ;;
+  esac
+  if [ "$lines" != "$known$tab$(entry_path "$1")" ] || ! printf '%s\n' "$known" | grep -q "$pattern"; then
+    known=bad
+  fi
+}
+# Writes the record again without the id $1, and with a new line for it when a checksum $2 is given.
+record_set() {
+  pending=$(mktemp "$state/.file-managers.XXXXXX") || die "cannot write $record"
+  {
+    [ ! -e "$record" ] || LC_ALL=C sed "/^$1$tab/d" "$record"
+    [ -z "${2:-}" ] || printf '%s\t%s\t%s\n' "$1" "$2" "$(entry_path "$1")"
+  } >"$pending" || die "cannot write $record"
+  if [ -s "$pending" ]; then
+    mv -f "$pending" "$record" || die "cannot write $record"
+  else
+    rm -f "$record" "$pending" || die "cannot write $record"
+  fi
+  pending=""
+}
+bad_record() {
+  problem "$2 left as it is: the line of $1 in $record is damaged or names another path"
+}
+check_record() {
+  [ -e "$record" ] || [ -L "$record" ] || return 0
+  if [ ! -f "$record" ] || [ ! -r "$record" ]; then die "$record is not a readable file"; fi
+  known_ids='dolphin|nemo-new|nemo-current|nautilus-new|nautilus-current|open-with-new|open-with-current'
+  known_ids="$known_ids|thunar-new|thunar-current|thunar-file"
+  if LC_ALL=C grep -a -q -v -E "^($known_ids)$tab" "$record"; then
+    problem "$record has lines that are not from this script; they are ignored"
+  fi
+}
+
+say() { # what, path
+  if [ -n "$dry" ]; then echo "would $1  $2"; else echo "$1  $2"; fi
+}
+
+# 5. One file of its own (everything but Thunar).
+install_file() {
+  path=$(entry_path "$1")
+  record_get "$1"
+  if [ "$known" = bad ]; then
+    bad_record "$1" "$path"
+    return
+  fi
+  entry_content "$1" >"$work/want" || die "cannot write to the temporary folder"
+  verb=create
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    if [ -L "$path" ] || [ ! -f "$path" ]; then
+      problem "$path left as it is: it is not from openinnvim"
+      return
+    elif cmp -s "$work/want" "$path"; then
+      if [ "$(entry_mode "$1")" = 644 ] || [ -x "$path" ]; then
+        echo "unchanged  $path"
+        [ -n "$dry" ] || [ "$known" != - ] || record_set "$1" "$(checksum "$path")"
+        return
+      fi
+      verb=update # the content is ours, only the executable bit is gone
+    elif [ "$known" = - ]; then
+      problem "$path left as it is: it is not from openinnvim"
+      return
+    elif ! ours "$path"; then
+      problem "$path left as it is: it was changed since it was installed"
+      return
+    else
+      verb=update
+    fi
+  fi
+  say "$verb" "$path"
+  [ -z "$dry" ] || return 0
+  folder=$(dirname "$path")
+  if ! (umask 022 && mkdir -p "$folder") || ! pending=$(mktemp "$folder/.openinnvim.XXXXXX"); then
+    pending=""
+    problem "$path was not written"
+    return
+  fi
+  if cat "$work/want" >"$pending" && chmod "$(entry_mode "$1")" "$pending" && mv -f "$pending" "$path"; then
+    pending=""
+    record_set "$1" "$(checksum "$work/want")"
+  else
+    rm -f "$pending"
+    pending=""
+    problem "$path was not written"
+  fi
+}
+# Whether the regular file $1 is the one that was recorded (`known`).
+ours() {
+  [ -r "$1" ] && [ "$(checksum "$1")" = "$known" ] && grep -F -q "# $mark" "$1"
+}
+uninstall_file() {
+  path=$(entry_path "$1")
+  record_get "$1"
+  if [ "$known" = - ]; then
+    return
+  elif [ "$known" = bad ]; then
+    bad_record "$1" "$path"
+  elif [ ! -e "$path" ] && [ ! -L "$path" ]; then
+    say "forget (already gone)" "$path"
+    [ -n "$dry" ] || record_set "$1"
+  elif [ -L "$path" ] || [ ! -f "$path" ] || ! ours "$path"; then
+    problem "$path left as it is: it was changed since it was installed"
+  else
+    say remove "$path"
+    [ -z "$dry" ] || return 0
+    if rm -f "$path"; then record_set "$1"; else problem "$path was not removed"; fi
+  fi
+}
+
+# 6. Thunar: both entries are in one file of the user, which thunar-uca.py edits.
+thunar_entries() {
+  path=$(entry_path thunar-new)
+  record_get thunar-new
+  new=$known
+  record_get thunar-current
+  current=$known
+  record_get thunar-file
+  file_line=$known
+  created=0
+  [ "$known" != created ] || created=1
+  if [ "$new" = bad ] || [ "$current" = bad ]; then
+    bad_record thunar "$path"
+    return
+  fi
+  if [ "$action" = uninstall ] && [ "$new" = - ] && [ "$current" = - ]; then
+    return
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    problem "$path left as it is: editing it needs python3, which was not found"
+    return
+  fi
+  third=$core
+  [ "$action" = install ] || third=$created
+  if ! python3 -I "$unix_dir/thunar-uca.py" ${dry:+--dry-run} "$action" "$path" "$state/backup" "$third" \
+    "$new" "$current" >"$work/thunar"; then
+    problem "the entries of Thunar were not changed"
+    return
+  fi
+  while IFS=$tab read -r id status sum; do
+    case $id in
+      backup)
+        echo "backup  $status"
+        continue
+        ;;
+      file)
+        if [ "$status" = created ]; then record_set thunar-file created; else record_set thunar-file; fi
+        continue
+        ;;
+    esac
+    entry="$path ($(label_of "$id"))"
+    id="thunar-${id#openinnvim-}"
+    case $status in
+      create | update)
+        say "$status" "$entry"
+        [ -n "$dry" ] || record_set "$id" "$sum"
+        ;;
+      same)
+        echo "unchanged  $entry"
+        [ -n "$dry" ] || [ "$sum" = "$new" ] || [ "$sum" = "$current" ] || record_set "$id" "$sum"
+        ;;
+      remove)
+        say remove "$entry"
+        [ -n "$dry" ] || record_set "$id"
+        ;;
+      gone)
+        say "forget (already gone)" "$entry"
+        [ -n "$dry" ] || record_set "$id"
+        ;;
+      foreign) problem "$entry left as it is: it is not from openinnvim" ;;
+      changed) problem "$entry left as it is: it was changed since it was installed" ;;
+    esac
+  done <"$work/thunar"
+  # Without an entry of ours left, who made the file no longer matters.
+  if [ -z "$dry" ] && [ "$action" = uninstall ] && [ "$file_line" != - ]; then
+    record_get thunar-new
+    new=$known
+    record_get thunar-current
+    [ "$new$known" != -- ] || record_set thunar-file
+  fi
+}
+
+# 7. Which targets, and whether the user wants them.
+if [ -z "$targets" ]; then
+  if [ "$action" = install ]; then
+    for target in dolphin nemo thunar nautilus; do
+      command -v "$target" >/dev/null 2>&1 && targets="$targets $target"
+    done
+    if [ -n "$targets" ]; then
+      echo "found:$targets"
+    else
+      targets=open-with
+      echo "no Dolphin, Nemo, Thunar or Nautilus found: entries for \"Open with\""
+    fi
+  else
+    targets="dolphin nemo thunar nautilus open-with"
+  fi
+fi
+
+if [ -z "$dry" ] && [ -z "$yes" ] && [ ! -t 0 ]; then
+  echo "file-managers: no terminal to ask on; nothing was changed. --yes does it, --dry-run shows it." >&2
+  exit 2
+fi
+
+check_record
+if [ "$action" = uninstall ] && [ ! -e "$record" ]; then
+  echo "nothing is installed"
+  exit "$problems"
+fi
+if [ -z "$dry" ]; then
+  if ! mkdir -p "$state" || [ ! -w "$state" ]; then die "cannot write to $state"; fi
+fi
+
+for target in $targets; do
+  if [ "$action" = uninstall ]; then
+    recorded=""
+    for id in $(ids_of "$target"); do
+      record_get "$id"
+      [ "$known" = - ] || recorded=1
+    done
+    [ -n "$recorded" ] || continue
+  fi
+  if [ -z "$dry" ] && [ -z "$yes" ]; then
+    printf '%s the entries for %s? [y/N] ' "$action" "$target"
+    answer=""
+    read -r answer || true
+    case $answer in
+      y | Y | yes | Yes) ;;
+      *)
+        echo "skipped  $target"
+        continue
+        ;;
+    esac
+  fi
+  if [ "$target" = thunar ]; then
+    thunar_entries
+    continue
+  fi
+  for id in $(ids_of "$target"); do
+    if [ "$action" = install ]; then install_file "$id"; else uninstall_file "$id"; fi
+  done
+done
+
+exit "$problems"
