@@ -101,6 +101,7 @@ for terminal in x-terminal-emulator kitty alacritty wezterm foot konsole gnome-t
   case $terminal in
     wezterm) exec wezterm start -- "$nvim_bin" -- "$@" ;;
     gnome-terminal) exec gnome-terminal -- "$nvim_bin" -- "$@" ;;
+    xfce4-terminal) exec xfce4-terminal -x "$nvim_bin" -- "$@" ;; # its -e takes one string, not a list
     *) exec "$terminal" -e "$nvim_bin" -- "$@" ;;
   esac
 done
