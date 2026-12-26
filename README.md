@@ -34,7 +34,8 @@ it from the sources with the C# compiler that ships with Windows.
 
 Download `OpenInNvim-Setup.exe` from the [releases](https://github.com/WKDSteve/openinnvim/releases)
 and run it: per user, no administrator rights, and it brings its own `uninstall.exe` (also listed under
-*Settings > Apps*). Not code-signed, so SmartScreen may warn; compare the SHA-256 from the release.
+*Settings > Apps*). A running program cannot delete itself, so `uninstall.exe` moves itself to `%TEMP%` as
+`OpenInNvim-uninstall-*.old`; Windows' disk clean-up removes it from there. Not code-signed, so SmartScreen may warn; compare the SHA-256 from the release.
 No clone needed. From a clone instead: `install.ps1`, see [docs/installation.md](docs/installation.md).
 
 `build-setup.ps1` builds the setup (`dist\OpenInNvim-Setup.exe` + `SHA256SUMS.txt`) with the same C#

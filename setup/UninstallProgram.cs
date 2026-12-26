@@ -4,8 +4,9 @@
 //   uninstall.exe /S             silent; the config file is kept
 //   /REMOVECONFIG                also delete open-in-nvim.ini        /LOG=<file>
 //
-// A program cannot delete the file it runs from, so the first start copies itself to %TEMP% and starts
-// that copy (/RUN), which removes everything once the first process has exited and then deletes itself.
+// A program cannot delete the file it runs from, but it can rename it: as its last step the uninstaller
+// moves itself to %TEMP% as OpenInNvim-uninstall-<id>.old, where Windows' own clean-up finds it. It
+// starts no other process.
 // What goes: the menu entries, the three default-app ProgIDs, the "Apps" entry and the files named in
 // install.manifest.txt (plain file names only, never a recursive delete). The folder goes only when it
 // ends up empty. C# 5, ASCII only.
@@ -31,7 +32,7 @@ namespace OpenInNvimSetup
 
     internal static class Uninstaller
     {
-        public static UninstallSummary Remove(Args a, string dir, bool removeConfig)
+        public static UninstallSummary Remove(Args a, string self, string dir, bool removeConfig)
         {
             UninstallSummary s = new UninstallSummary();
             s.Entries = Reg.RemoveContextEntries(a.Keys);
@@ -68,12 +69,14 @@ namespace OpenInNvimSetup
                 string target = Path.Combine(dir, n);
                 bool isConfig = n.EndsWith(".ini", StringComparison.OrdinalIgnoreCase);
                 if (!File.Exists(target)) { continue; }
+                if (string.Equals(target, self, StringComparison.OrdinalIgnoreCase)) { continue; }
                 if (isConfig && !removeConfig) { s.ConfigKept = true; Log.Line("config kept: " + target); continue; }
                 if (Fs.TryDelete(target)) { s.FilesDeleted++; Log.Line("deleted " + target); }
                 else { s.Leftovers.Add(target); Log.Line("could not delete " + target); }
             }
             Fs.TryDelete(manifest);
             Fs.RemoveLeftovers(dir);
+            MoveSelfAway(s, self, dir);
 
             try
             {
@@ -86,6 +89,29 @@ namespace OpenInNvimSetup
             }
             catch (Exception ex) { Log.Line("folder not removed: " + ex.Message); }
             return s;
+        }
+
+        // Only if this program is one of the files of the folder. A rename works on a running program; across
+        // drives it would be a copy followed by a delete that cannot work, so then the file stays.
+        private static void MoveSelfAway(UninstallSummary s, string self, string dir)
+        {
+            if (!string.Equals(Path.GetDirectoryName(self), dir, StringComparison.OrdinalIgnoreCase)) { return; }
+            string aside = Path.Combine(Path.GetTempPath(), "OpenInNvim-uninstall-" + Guid.NewGuid().ToString("N") + ".old");
+            try
+            {
+                if (!string.Equals(Path.GetPathRoot(self), Path.GetPathRoot(aside), StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new IOException("%TEMP% is on another drive");
+                }
+                File.Move(self, aside);
+                s.FilesDeleted++;
+                Log.Line("moved " + self + " to " + aside);
+            }
+            catch (Exception ex)
+            {
+                s.Leftovers.Add(self);
+                Log.Line("could not move " + self + " away: " + ex.Message);
+            }
         }
     }
 
@@ -137,8 +163,7 @@ namespace OpenInNvimSetup
             {
                 string self = Process.GetCurrentProcess().MainModule.FileName;
                 string dir = !string.IsNullOrEmpty(a.Dir) ? Fs.Normalize(a.Dir) : Path.GetDirectoryName(self);
-                if (!a.Run) { return StageOne(a, self, dir); }
-                return StageTwo(a, self, dir);
+                return Run(a, self, dir);
             }
             catch (Exception ex)
             {
@@ -148,8 +173,8 @@ namespace OpenInNvimSetup
             }
         }
 
-        // Ask (unless silent), then hand over to a copy of this exe in %TEMP%.
-        private static int StageOne(Args a, string self, string dir)
+        // Ask (unless silent), remove, report.
+        private static int Run(Args a, string self, string dir)
         {
             bool removeConfig = a.RemoveConfig;
             if (!a.Silent)
@@ -162,38 +187,9 @@ namespace OpenInNvimSetup
                     removeConfig = removeConfig || f.RemoveConfig;
                 }
             }
-            string temp = Path.Combine(Path.GetTempPath(), "OpenInNvim-uninstall-" + Guid.NewGuid().ToString("N") + ".exe");
-            File.Copy(self, temp, true);
-
-            List<string> parts = new List<string>();
-            parts.Add("/RUN");
-            parts.Add("\"/DIR=" + dir + "\"");
-            parts.Add("/PARENT=" + Process.GetCurrentProcess().Id);
-            if (a.Silent) { parts.Add("/S"); }
-            if (removeConfig) { parts.Add("/REMOVECONFIG"); }
-            if (a.LogFile.Length > 0) { parts.Add("\"/LOG=" + a.LogFile + "\""); }
-            if (a.Keys.Classes != new Keys().Classes) { parts.Add("\"/CLASSESKEY=" + a.Keys.Classes + "\""); }
-            if (a.Keys.Software != new Keys().Software) { parts.Add("\"/SOFTWAREKEY=" + a.Keys.Software + "\""); }
-            if (a.Keys.Uninstall != new Keys().Uninstall) { parts.Add("\"/UNINSTALLKEY=" + a.Keys.Uninstall + "\""); }
-
-            ProcessStartInfo psi = new ProcessStartInfo(temp, string.Join(" ", parts.ToArray()));
-            psi.UseShellExecute = false;
-            psi.CreateNoWindow = true;
-            Process.Start(psi);
-            Log.Line("handed over to " + temp);
-            return 0;
-        }
-
-        private static int StageTwo(Args a, string self, string dir)
-        {
-            if (a.Parent > 0)
-            {
-                try { Process.GetProcessById(a.Parent).WaitForExit(15000); }
-                catch (ArgumentException) { }   // already gone
-                catch (InvalidOperationException) { }
-            }
-            UninstallSummary s = Uninstaller.Remove(a, dir, a.RemoveConfig);
-            ScheduleSelfDelete(self);
+            // The folder cannot go while it is the current directory of this process (double click).
+            Environment.CurrentDirectory = Path.GetTempPath();
+            UninstallSummary s = Uninstaller.Remove(a, self, dir, removeConfig);
 
             if (!a.Silent)
             {
@@ -203,22 +199,6 @@ namespace OpenInNvimSetup
                 MessageBox.Show(msg, Product.Name, MessageBoxButtons.OK, s.Leftovers.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
             }
             return s.Leftovers.Count > 0 ? 1 : 0;
-        }
-
-        // The temp copy is in use while it runs: a short-lived cmd.exe deletes it afterwards. The path is our
-        // own (a GUID in %TEMP%), nothing user-supplied reaches the command line.
-        private static void ScheduleSelfDelete(string self)
-        {
-            try
-            {
-                ProcessStartInfo psi = new ProcessStartInfo(
-                    Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-                    "/c ping -n 3 127.0.0.1 >nul & del /f /q \"" + self + "\"");
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                Process.Start(psi);
-            }
-            catch (Exception ex) { Log.Line("self delete not scheduled: " + ex.Message); }
         }
     }
 }

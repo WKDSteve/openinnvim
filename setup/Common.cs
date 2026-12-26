@@ -72,17 +72,15 @@ namespace OpenInNvimSetup
     }
 
     // Command line: /S, /D=<dir>, /DEFAULT=new|current, /NVIM=<nvim.exe>, /REMOVECONFIG, /LOG=<file>
-    // and the internal ones (/DIR, /RUN, /PARENT, /CLASSESKEY, /SOFTWAREKEY, /UNINSTALLKEY).
+    // and the internal ones (/DIR, /CLASSESKEY, /SOFTWAREKEY, /UNINSTALLKEY).
     internal sealed class Args
     {
         public bool Silent;
-        public string Dir = "";          // /D= (setup) or /DIR= (uninstaller stage 2)
+        public string Dir = "";          // /D= (setup) or /DIR= (uninstaller)
         public string DefaultMode = "";  // "", "new", "current"
         public string Nvim = "";
         public bool RemoveConfig;
         public string LogFile = "";
-        public bool Run;                 // uninstaller stage 2
-        public int Parent;
         public Keys Keys = new Keys();
         public List<string> Unknown = new List<string>();
 
@@ -106,8 +104,6 @@ namespace OpenInNvimSetup
                     case "NVIM": a.Nvim = value; break;
                     case "REMOVECONFIG": a.RemoveConfig = true; break;
                     case "LOG": a.LogFile = value; break;
-                    case "RUN": a.Run = true; break;
-                    case "PARENT": int.TryParse(value, out a.Parent); break;
                     case "CLASSESKEY": a.Keys.Classes = value; break;
                     case "SOFTWAREKEY": a.Keys.Software = value; break;
                     case "UNINSTALLKEY": a.Keys.Uninstall = value; break;

@@ -1349,16 +1349,6 @@ return true
   $sKeys = '"/CLASSESKEY=' + $sReg + '" "/SOFTWAREKEY=' + $sSw + '" "/UNINSTALLKEY=' + $sUn + '"'
   $sDir = [string](Join-Path $tmp 'setup inst dir')
   function Get-SetupValue { param([string]$Sub, [string]$Name = '') $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Sub); if (-not $k) { return $null }; try { return $k.GetValue($Name) } finally { $k.Close() } }
-  function Wait-SetupGone {
-    # uninstall.exe hands over to a copy in %TEMP% and exits: wait until the uninstall key and the launcher are gone.
-    param([string]$Dir, [int]$Ms = 15000)
-    $w = [Diagnostics.Stopwatch]::StartNew()
-    while ($w.ElapsedMilliseconds -lt $Ms) {
-      if (($null -eq (Get-SetupValue $sUn 'DisplayName')) -and (-not [IO.File]::Exists((Join-Path $Dir 'uninstall.exe'))) -and (-not [IO.File]::Exists((Join-Path $Dir 'OpenInNvim.exe')))) { Start-Sleep -Milliseconds 300; return $true }
-      Start-Sleep -Milliseconds 200
-    }
-    return $false
-  }
   try {
     Set-RegValue ($sReg + '\*\shell\Foreign_Verb\command') '' 'foreign.exe "%1"'
     Set-RegValue ($sReg + '\Neovim.TextFile.Other') '' 'foreign progid'
@@ -1392,18 +1382,24 @@ return true
 
     # Uninstall: through the exe the "Apps" entry points at.
     $uLog = Join-Path $tmp 'uninstall.log'
-    $r = Invoke-Bounded -Exe (Join-Path $sDir 'uninstall.exe') -ArgLine ('/S "/LOG=' + $uLog + '" ' + $sKeys) -LimitMs 60000
-    $gone = Wait-SetupGone $sDir
+    # An own %TEMP% for the uninstaller: everything it leaves there is its own.
+    $uTemp = [string](Join-Path $tmp 'uninstall temp'); [void][IO.Directory]::CreateDirectory($uTemp)
+    $uEnv = @{ TEMP = $uTemp; TMP = $uTemp }
+    $r = Invoke-Bounded -Exe (Join-Path $sDir 'uninstall.exe') -ArgLine ('/S "/LOG=' + $uLog + '" ' + $sKeys) -Env $uEnv -LimitMs 60000
+    # No waiting: when the process has ended, the work is done.
+    $gone = ($null -eq (Get-SetupValue $sUn 'DisplayName')) -and (-not [IO.File]::Exists((Join-Path $sDir 'uninstall.exe'))) -and (-not [IO.File]::Exists((Join-Path $sDir 'OpenInNvim.exe')))
     $uText = ''; if ([IO.File]::Exists($uLog)) { $uText = [IO.File]::ReadAllText($uLog) }
-    Assert-That 'uninstall /S: stage 1 exits 0, the Apps entry and the files go' (($r.Code -eq 0) -and $gone) ("code=$($r.Code) log=$uText")
+    Assert-That 'uninstall /S: exit 0, the Apps entry and the files are gone when the process ends' (($r.Code -eq 0) -and $gone) ("code=$($r.Code) log=$uText")
+    $left = @([IO.Directory]::GetFileSystemEntries($uTemp) | ForEach-Object { [IO.Path]::GetFileName($_) })
+    Assert-That 'uninstall: %TEMP% gets no program copy, only the moved uninstaller as *.old' (($left.Count -eq 1) -and ($left[0] -like 'OpenInNvim-uninstall-*.old')) ("left=" + ($left -join ','))
+    Assert-That 'the uninstaller source starts no process (no cmd, no self-delete)' (-not ([IO.File]::ReadAllText((Join-Path $Root 'setup\UninstallProgram.cs')) -match 'cmd\.exe|ProcessStartInfo|Process\.Start'))
     Assert-That 'uninstall: menu entries, ProgIDs, Capabilities and RegisteredApplications values are gone' (($null -eq (Get-SetupValue ($sReg + '\*\shell\Open_in_Neovim_current\command'))) -and ($null -eq [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($sReg + '\Neovim.TextFile')) -and ($null -eq [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($sSw + '\Neovim.TextFile.New')) -and ($null -eq (Get-SetupValue ($sSw + '\RegisteredApplications') 'Neovim.TextFile.Current')))
     Assert-That 'uninstall: your config is kept, the folder stays with it' ([IO.File]::Exists((Join-Path $sDir 'open-in-nvim.ini')) -and (@([IO.Directory]::GetFileSystemEntries($sDir)).Count -eq 1))
     Assert-That 'uninstall: foreign entries are untouched' (((Get-SetupValue ($sReg + '\*\shell\Foreign_Verb\command')) -eq 'foreign.exe "%1"') -and ((Get-SetupValue ($sReg + '\Neovim.TextFile.Other')) -eq 'foreign progid') -and ((Get-SetupValue ($sSw + '\RegisteredApplications') 'Foreign.App') -eq 'Software\Foreign\Capabilities'))
 
     # Install again, uninstall with /REMOVECONFIG: the folder goes too. Also: uninstall.ps1 reads a setup install.
     $r = Invoke-Bounded -Exe $setupExe -ArgLine ('/S "/D=' + $sDir + '" "/NVIM=' + $nvim + '" "/LOG=' + $sLog + '" ' + $sKeys) -LimitMs 60000
-    $r = Invoke-Bounded -Exe (Join-Path $sDir 'uninstall.exe') -ArgLine ('/S /REMOVECONFIG "/LOG=' + $uLog + '" ' + $sKeys) -LimitMs 60000
-    $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt 15000 -and [IO.Directory]::Exists($sDir)) { Start-Sleep -Milliseconds 200 }
+    $r = Invoke-Bounded -Exe (Join-Path $sDir 'uninstall.exe') -ArgLine ('/S /REMOVECONFIG "/LOG=' + $uLog + '" ' + $sKeys) -Env $uEnv -Cwd $sDir -LimitMs 60000
     Assert-That 'uninstall /S /REMOVECONFIG: the config and the then empty folder go too' ((-not [IO.Directory]::Exists($sDir)) -and ($null -eq (Get-SetupValue $sUn 'DisplayName')))
     $r = Invoke-Bounded -Exe $setupExe -ArgLine ('/S "/D=' + $sDir + '" "/NVIM=' + $nvim + '" "/LOG=' + $sLog + '" ' + $sKeys) -LimitMs 60000
     $res = Invoke-Script 'uninstall.ps1' ('-InstallDir "' + $sDir + '" -RemoveFiles -ClassesKey "' + $sReg + '" -SoftwareKey "' + $sSw + '" -UninstallKey "' + $sUn + '"')
