@@ -11,5 +11,5 @@ Grouped by what part of the tool they belong to, not by how recently they were a
 - **[DEFAULT-APPS.md](DEFAULT-APPS.md)** — the optional default-application registration.
 
 Both entries run the same program, `OpenInNvim.exe`, with `current` or `new` as its
-first argument. The entries themselves come from `install.ps1`; the registry keys are
-listed in [../BINDINGS.md](../BINDINGS.md).
+first argument. The entries themselves come from `install.ps1` or the setup program; the
+registry keys are listed in [../BINDINGS.md](../BINDINGS.md).

@@ -27,8 +27,8 @@
 Two Windows Explorer context-menu entries for Neovim: open a file or folder in a **new** instance,
 or hand it to the instance you are **already working in**. Both entries run one small compiled
 program, `OpenInNvim.exe`, which talks to Neovim over its own RPC pipe. No Neovim plugin and no
-external tool are required; the program is built at install time with the C# compiler that ships
-with Windows.
+external tool are required. The setup program brings the launcher ready built; `install.ps1` builds
+it from the sources with the C# compiler that ships with Windows.
 
 ## Install
 

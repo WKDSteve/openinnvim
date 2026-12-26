@@ -15,7 +15,7 @@ time) and sit in the classic menu (**Show more options** on Windows 11).
 
 ## Registry keys
 
-Written by `install.ps1`; all under `HKCU`, so no administrator rights. `<dir>` below is
+Written by `install.ps1` (the setup program writes the same); all under `HKCU`, so no administrator rights. `<dir>` below is
 the install folder (default `%LOCALAPPDATA%\OpenInNvim`; `<repo>\bin` for an in-place
 install).
 

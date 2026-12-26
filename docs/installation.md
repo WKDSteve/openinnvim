@@ -100,9 +100,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveFiles
 - A folder that is a repository is never touched. An in-place install writes no
   manifest; delete `<repo>\bin` yourself.
 
-Both scripts take `-DryRun` and `-InstallDir`. If you registered Neovim as a default
-application ([FEATURES/DEFAULT-APPS.md](FEATURES/DEFAULT-APPS.md)), that registration
-points at the same exe: leave out `-RemoveFiles`, or the double-click stops working.
+Both scripts take `-DryRun` and `-InstallDir`. A default-app registration
+([FEATURES/DEFAULT-APPS.md](FEATURES/DEFAULT-APPS.md)) is removed by `uninstall.ps1` with or
+without `-RemoveFiles`; run the registration script again after a new install.
 
 ## Coming from the VBS and PowerShell version
 
@@ -111,7 +111,8 @@ entries ran `wscript.exe`. Run `install.ps1` once:
 
 - the six entries are rewritten to run `OpenInNvim.exe`;
 - an `open-in-nvim.config.ps1` in the install folder is converted to `open-in-nvim.ini`
-  (its values carry over; not with `-Force`, which writes a fresh ini);
+  (its values carry over) when there is no ini yet, or with `-Force`; an existing ini is kept
+  without `-Force`;
 - the old files in the install folder are deleted.
 
 Older still: entries that pointed at a junction `C:\tools\OpenInNvim`. `install.ps1`

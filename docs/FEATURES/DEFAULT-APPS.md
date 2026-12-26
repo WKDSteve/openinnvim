@@ -69,6 +69,7 @@ Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer
 
 ## Removing it
 
-`uninstall.ps1` does not remove this registration. If you delete the exe
-(`uninstall.ps1 -RemoveFiles`), choose another default app for the file types in
-Settings.
+`uninstall.ps1` (and `uninstall.exe` of the setup program) removes this registration together with
+the context-menu entries: the ProgIDs `Neovim.TextFile`, `.New` and `.Current`, their
+`Capabilities` and the `RegisteredApplications` values. File types you assigned to Neovim in
+Settings then need another app.
