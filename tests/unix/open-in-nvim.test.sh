@@ -129,45 +129,113 @@ else
   failed=$((failed + 1)); echo "FAIL a command in the path ran"
 fi
 
-# 6. A real Neovim on a socket where Neovim puts its own (Linux, macOS; skipped where there is no nvim or no Unix
-# socket, as in Git Bash on Windows): the core finds it without being told, and the file opens there.
+# 6. Real Neovims on the sockets they make by themselves (Linux, macOS; skipped where there is no nvim or no Unix
+# socket, as in Git Bash on Windows): the core finds the one with a UI without being told, and the file opens there. A
+# newer one without a UI (a headless job of a plugin or a test run) is passed over, and so is one that does not answer.
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) real="" ;;
   *) real=$(command -v nvim || true) ;;
 esac
 if [ -n "$real" ]; then
   runtime="$work/rt"
-  sock="$runtime/nvim.test/abc123/nvim.4242.0"
-  mkdir -p "$(dirname "$sock")"
-  nvim --headless --clean --listen "$sock" >/dev/null 2>&1 &
-  pid=$!
-  i=0
-  while [ ! -S "$sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-  target="$work/real file 'x'.txt"
-  printf 'hello\n' >"$target"
-  # A relative name, from the folder of the file: the running Neovim has another working directory.
-  (cd "$work" && OPENINNVIM_SERVER="" NVIM="" XDG_RUNTIME_DIR="$runtime" TMPDIR="$work/none" \
-    OPENINNVIM_TERMINAL=false sh "$core" "real file 'x'.txt" >/dev/null 2>&1)
-  i=0
-  got=""
-  while [ $i -lt 50 ]; do
-    got=$(nvim --server "$sock" --remote-expr 'expand("%:p")' 2>/dev/null)
-    [ -n "$got" ] && break
-    sleep 0.1
-    i=$((i + 1))
-  done
-  buffers=$(nvim --server "$sock" --remote-expr 'join(map(getbufinfo({"buflisted": 1}), "v:val.name"), "|")' 2>/dev/null)
-  kill "$pid" 2>/dev/null
-  # macOS: the temp folder is reached through /private
-  case "$got" in
-    *"/real file 'x'.txt")
-      case "|$buffers|" in
-        *"/--|"*) failed=$((failed + 1)); echo "FAIL the real Neovim got a buffer named --: $buffers" ;;
-        *) passed=$((passed + 1)); echo "ok   a real Neovim on its own socket gets the file (relative name)" ;;
+  other="$work/other" # where the helpers listen: the core does not look there
+  mkdir -p "$runtime" "$other"
+  pids=""
+  # shellcheck disable=SC2154 # p is set by the loop in the trap
+  trap 'for p in $pids; do kill -9 "$p" 2>/dev/null; done; rm -rf "$work"' EXIT
+
+  # Starts a headless Neovim that listens where Neovim itself decides ($XDG_RUNTIME_DIR/nvim.<pid>.0) and sets `sock`.
+  start_nvim() { # commands for it
+    XDG_RUNTIME_DIR="$runtime" NVIM="" nvim --headless --clean "$@" >/dev/null 2>&1 &
+    pid=$!
+    pids="$pids $pid"
+    i=0
+    sock=""
+    while [ $i -lt 50 ]; do
+      for s in "$runtime/nvim.$pid".*; do
+        [ ! -S "$s" ] || sock=$s
+      done
+      [ -z "$sock" ] || break
+      sleep 0.1
+      i=$((i + 1))
+    done
+  }
+  ask() { # address, expression
+    nvim --server "$1" --remote-expr "$2" 2>/dev/null
+  }
+  open_current() { # a relative name, from the folder of the file: the running Neovim has another working directory
+    rm -f "$work/log"
+    (cd "$work" && FAKE_LOG="$work/log" OPENINNVIM_SERVER="" NVIM="" XDG_RUNTIME_DIR="$runtime" \
+      TMPDIR="$work/none" OPENINNVIM_TERMINAL="$work/term" sh "$core" "$1" >"$work/out" 2>&1)
+  }
+  shown() { # address, name: whether that Neovim shows the file within 5 s
+    i=0
+    while [ $i -lt 50 ]; do
+      case "$(ask "$1" 'expand("%:p")')" in
+        *"/$2") return 0 ;;
       esac
-      ;;
-    *) failed=$((failed + 1)); echo "FAIL the real Neovim shows '$got', wanted $target" ;;
+      sleep 0.1
+      i=$((i + 1))
+    done
+    return 1
+  }
+  result() { # name, then a command
+    name=$1
+    shift
+    if "$@"; then passed=$((passed + 1)); echo "ok   $name"; else failed=$((failed + 1)); echo "FAIL $name"; fi
+  }
+
+  start_nvim
+  ui_sock=$sock
+  # A UI for it: a second Neovim attaches as one and stays.
+  XDG_RUNTIME_DIR="$other" NVIM="" OI_SOCK="$ui_sock" nvim --headless --clean -c \
+    'lua local c = vim.fn.sockconnect("pipe", vim.env.OI_SOCK, { rpc = true }); vim.rpcrequest(c, "nvim_ui_attach", 80, 24, {})' \
+    >/dev/null 2>&1 &
+  pids="$pids $!"
+  i=0
+  while [ "$(ask "$ui_sock" 'len(nvim_list_uis())')" != 1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+
+  : >"$work/real file 'x'.txt"
+  open_current "real file 'x'.txt"
+  result "a real Neovim on its own socket gets the file (relative name)" shown "$ui_sock" "real file 'x'.txt"
+  buffers=$(ask "$ui_sock" 'join(map(getbufinfo({"buflisted": 1}), "v:val.name"), "|")')
+  case "|$buffers|" in
+    *"/--|"*) result "no buffer named --" false ;;
+    *) result "no buffer named --" true ;;
   esac
+
+  sleep 1.1 # `ls -t` of some systems compares whole seconds
+  start_nvim
+  headless_sock=$sock
+  : >"$work/second.txt"
+  open_current second.txt
+  result "a newer headless Neovim is passed over" shown "$ui_sock" second.txt
+  result "and gets nothing" [ "$(ask "$headless_sock" 'expand("%:p")')" = "" ]
+
+  if command -v timeout >/dev/null 2>&1; then
+    sleep 1.1
+    start_nvim -c 'lua vim.defer_fn(function() vim.uv.sleep(60000) end, 300)'
+    sleep 0.6
+    : >"$work/third.txt"
+    started=$(date +%s)
+    open_current third.txt
+    result "a newer Neovim that does not answer does not hold the click" [ "$(($(date +%s) - started))" -lt 20 ]
+    result "and the file reaches the one with a UI" shown "$ui_sock" third.txt
+  else
+    echo "n/a  a Neovim that does not answer: no timeout program here"
+  fi
+
+  # Only headless ones: a new Neovim.
+  only="$work/only"
+  mkdir "$only"
+  runtime=$only
+  start_nvim
+  : >"$work/fourth.txt"
+  open_current fourth.txt
+  printf '%s\n' -e nvim -- "$(cd "$work" && pwd -P)/fourth.txt" >"$work/want"
+  # the core is given the fake terminal and the real nvim by name
+  sed 's|^.*/nvim$|nvim|' "$work/log" >"$work/got" 2>/dev/null
+  check "only headless ones: a new Neovim" "$work/want" "$work/got"
 else
   echo "skip a real Neovim on its own socket: no nvim with Unix sockets here"
 fi

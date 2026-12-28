@@ -25,6 +25,7 @@ Ein gefundener Fehler gehört zusätzlich in `ROADMAP.md` im WKDBook `Developmen
   - [Teil G: Installation, Deinstallation, Registry](#teil-g-installation-deinstallation-registry)
   - [Teil H: Diagnose-Schalter und Tests](#teil-h-diagnose-schalter-und-tests)
   - [Teil I: Standard-Apps](#teil-i-standard-apps)
+  - [Teil L: Linux (Dateimanager)](#teil-l-linux-dateimanager)
   - [Nach dem Durchlauf](#nach-dem-durchlauf)
 
 ---
@@ -206,6 +207,50 @@ Nur wenn du Neovim als Standard-App für Dateitypen benutzt (`docs/FEATURES/DEFA
 | I1 | Doppelklick auf eine Datei, die `Neovim.TextFile*` zugeordnet ist | Öffnet über `OpenInNvim.exe` (`register-nvim-default-app.ps1` schreibt `Neovim.TextFile`, `install-icons-for-progids.ps1` schreibt `.New`/`.Current` samt open-Kommando) | ❌ | |
 | I2 | Einstellungen → Apps → Standard-Apps | "Neovim (new instance)" / "(current instance)" mit Namen; mit dem eingebetteten Icon der exe bzw. den Icons aus `Logos\` | ❌ | |
 | I3 | `register-nvim-default-app.ps1` | Fragt nach Modus, schreibt das ProgID auf die exe | ❌ | |
+
+---
+
+## Teil L: Linux (Dateimanager)
+
+Gilt für `unix/open-in-nvim` und `unix/file-managers` ([unix.md](unix.md)), nicht für die `.exe`. Die
+Tests imitieren die Dateimanager nur; hier zählt der echte Klick. Nur die Zeilen der Dateimanager
+prüfen, die installiert sind.
+
+**Vorbereitung.** Aus dem Klon installieren, der liegen bleibt (die Einträge zeigen auf ihn; kein
+Wegwerf-Worktree). Testdateien anlegen:
+
+```sh
+t="$HOME/oin-test"
+mkdir -p "$t/Mein Ordner 'ü' (1) & mehr"
+printf 'plain\n' >"$t/plain.txt"
+printf 'special\n' >"$t/it's 100% ä \$HOME.txt"
+printf 'quoted\n' >"$t/a \"b\" c.txt"
+printf 'inside\n' >"$t/Mein Ordner 'ü' (1) & mehr/innen.txt"
+printf 'break\n' >"$t/$(printf 'zwei\nzeilen').txt"
+xdg-mime query default text/plain   # merken, für L12
+```
+
+| # | Was testen | Erwartung | Status | Notizen |
+| --- | --- | --- | --- | --- |
+| L1 | `unix/file-managers install --dry-run` | Nennt die gefundenen Dateimanager und jede Datei, ändert nichts | ❌ | |
+| L2 | `unix/file-managers install`, Dateimanager neu öffnen (Nautilus: `nautilus -q`) | Fragt je Ziel; beide Einträge im Kontextmenü (Nautilus: unter *Skripte*) | ❌ | |
+| L3 | Kein Neovim läuft: **current** auf `plain.txt` | Ein Terminal mit neuem Neovim und der Datei (`nvim` wird auch aus dem Dateimanager gefunden, z. B. in `~/.local/bin`) | ❌ | |
+| L4 | Ein Neovim läuft im Terminal: **current** auf `plain.txt` | Datei erscheint dort, kein neues Fenster | ❌ | |
+| L5 | Dazu in einem zweiten Terminal `nvim --headless --clean` laufen lassen, **current** | Datei erscheint weiter in der sichtbaren Sitzung; danach Strg+C | ❌ | |
+| L6 | Sitzung steht am Hit-Enter-Prompt (`:echo "a\nb\nc"`), **current** | Nach etwa 2 s ein neues Terminal (oder eine andere Sitzung nimmt die Datei); die wartende bleibt unverändert | ❌ | |
+| L7 | **new** bei laufender Sitzung | Immer ein neues Terminal; die laufende Sitzung bleibt unverändert | ❌ | |
+| L8 | `it's 100% ä $HOME.txt` und `a "b" c.txt`, je **current** und **new** | Genau diese Datei mit dem Inhalt `special` bzw. `quoted` | ❌ | |
+| L9 | Mehrere Dateien zusammen auswählen, **current** | Alle kommen an, jede als eigener Buffer | ❌ | |
+| L10 | Ordner `Mein Ordner 'ü' (1) & mehr` (nicht bei "Öffnen mit") | Neovim zeigt genau diesen Ordner | ❌ | |
+| L11 | Datei mit Zeilenumbruch im Namen, **current** bei laufender Sitzung, dann **new** | current: nichts wird geöffnet (bekannte Grenze, meist ohne Meldung); new: die Datei | ❌ | |
+| L12 | "Öffnen mit" (Ziel `open-with`), danach Doppelklick auf `plain.txt` und `xdg-mime query default text/plain` | Einträge wählbar (GNOME/Xfce ggf. erst unter allen Anwendungen, siehe [unix.md](unix.md)); der Standard ist derselbe wie vorher | ❌ | |
+| L13 | Dolphin: Rechtsklick auf Datei und Ordner | Beide Einträge oben im Menü, ohne Rückfrage zur Ausführbarkeit | ❌ | |
+| L14 | Nemo: Rechtsklick auf Datei und Ordner; Version notieren (`nemo --version`) | Beide Einträge; vor Nemo 6 kommen Namen mit `\` oder Tab falsch an (bekannt) | ❌ | |
+| L15 | Thunar mit eigenen Aktionen: vorher `cp ~/.config/Thunar/uca.xml /tmp/uca.vorher`, installieren, `thunar -q` | Eigene und beide neuen Aktionen da; in *Benutzerdefinierte Aktionen* eine eigene ändern und speichern, danach L16 | ❌ | |
+| L16 | `unix/file-managers uninstall`, Dateimanager neu öffnen | Alle Einträge weg; die eigenen Thunar-Aktionen samt Änderung bleiben | ❌ | |
+| L17 | `unix/file-managers install`, eine installierte Datei von Hand ändern, dann `uninstall` | Die geänderte bleibt und wird genannt (Exit-Code 1), die anderen sind weg | ❌ | |
+
+Danach: `rm -r "$HOME/oin-test"`.
 
 ---
 
