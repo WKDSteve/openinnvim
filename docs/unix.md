@@ -131,7 +131,8 @@ and `nemo-action.c`; [Thunar: custom actions](https://docs.xfce.org/xfce/thunar/
 
 ### Check by hand
 
-The tests imitate the file managers; none of them was started. For each one you use:
+The tests imitate the file managers; none of them was started. The sheet with status columns for Linux is
+[LIVE-TESTS.md, part L](LIVE-TESTS.md#teil-l-linux-dateimanager) (German). For each one you use:
 
 1. `unix/file-managers install --dry-run`, then `install`. Open a new window; Thunar reads its actions only at the start
    (`thunar -q`, then open it again), Nautilus may want its scripts folder opened once.

@@ -24,7 +24,7 @@ is the short version of all of it.
 | [scope.md](scope.md) | What it does, what it deliberately does not, and its limits |
 | [architecture.md](architecture.md) | One compiled program, RPC over the default pipe, the trust check, and why a path is never command text |
 | [around-it.md](around-it.md) | How it fits next to Neovim's own `--remote`, filetree.nvim and your `init.lua` |
-| [LIVE-TESTS.md](LIVE-TESTS.md) | Manual checklist for the real Explorer click (German) |
+| [LIVE-TESTS.md](LIVE-TESTS.md) | Manual checklist for the real click: Explorer and the Linux file managers (German) |
 | [REVIEW-2026-10-03.md](REVIEW-2026-10-03.md) | Review findings on the former VBS + PowerShell chain (German frame) |
 
 ## Working on it
