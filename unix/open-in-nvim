@@ -8,7 +8,8 @@
 # `--current` (the default) and `--new` are the two entries of the menus, read only as the first argument (a file of
 # that name is `./--new`). `--new` always starts a new Neovim and asks no running one. For `--current` a running Neovim is found in this order: $OPENINNVIM_SERVER (an address the user names), $NVIM (set inside a
 # terminal of Neovim), then the sockets Neovim makes by itself (`$XDG_RUNTIME_DIR/nvim.*`, `${TMPDIR:-/tmp}/nvim.*`),
-# the newest first. An address counts only when Neovim answers on it (`--remote-expr 1`). The files go to it with
+# the newest first. A named address counts only when Neovim answers on it (`--remote-expr 1`), a socket found by itself
+# only when a UI is attached as well: a headless Neovim would take the file and show nobody. The files go to it with
 # `nvim --server <address> --remote`. Without one, a new Neovim starts in $OPENINNVIM_TERMINAL (a program that takes
 # the command after `-e`), else in the first terminal found; on macOS without one, in Terminal.app.
 #
@@ -52,13 +53,27 @@ answers() {
   [ -n "$1" ] && "$nvim_bin" --server "$1" --remote-expr 1 >/dev/null 2>&1
 }
 
+# Whether a Neovim with a UI answers on the address $1. These are sockets nobody named: a job that is busy must not
+# hold the click, so the question ends after two seconds where there is a `timeout` program (not on a plain macOS).
+limit=""
+! command -v timeout >/dev/null 2>&1 || limit="timeout -k 1 2"
+shown() {
+  # shellcheck disable=SC2086 # no words or three
+  uis=$($limit "$nvim_bin" --server "$1" --remote-expr 'len(nvim_list_uis())' 2>/dev/null </dev/null) || return 1
+  case $uis in
+    [1-9]*) return 0 ;;
+  esac
+  return 1
+}
+
 # The sockets Neovim makes by itself, newest first (one per line; a socket path holds no newline).
 own_sockets() {
   for dir in ${XDG_RUNTIME_DIR:+"$XDG_RUNTIME_DIR"} "${TMPDIR:-/tmp}"; do
     [ -d "$dir" ] || continue
-    # nvim 0.9+: <dir>/nvim.<user>/<random>/nvim.<pid>.0; older: <dir>/nvim<random>/0
+    # nvim 0.9+: $XDG_RUNTIME_DIR/nvim.<pid>.0, without it <dir>/nvim.<user>/<random>/nvim.<pid>.0; older:
+    # <dir>/nvim<random>/0. -d: a folder that matches is one name, not its content.
     set +f
-    ls -t "$dir"/nvim.*/*/nvim.*.0 "$dir"/nvim*/0 2>/dev/null
+    ls -td "$dir"/nvim.*.0 "$dir"/nvim.*/*/nvim.*.0 "$dir"/nvim*/0 2>/dev/null
     set -f
   done
 }
@@ -79,7 +94,7 @@ if [ "$mode" = current ] && [ -z "$server" ]; then
 '
     for candidate in $sockets; do
       IFS=$old_ifs
-      if [ -S "$candidate" ] && answers "$candidate"; then
+      if [ -S "$candidate" ] && shown "$candidate"; then
         server=$candidate
         break
       fi

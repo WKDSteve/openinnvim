@@ -12,10 +12,13 @@ unix/open-in-nvim [--current|--new] <file>...
 `--current` (the default) is the entry "Open with Neovim (current instance)": step 1, and step 2 when no Neovim runs.
 `--new` is "Open with Neovim (new instance)": always step 2. Both are read only as the first argument.
 
-1. **The running Neovim.** Asked in this order, and taken only when Neovim answers on it (`nvim --server <address>
-   --remote-expr 1`): `$OPENINNVIM_SERVER` (an address you name, e.g. the one you start Neovim with: `nvim --listen
-   /tmp/main.sock`), `$NVIM` (set inside a terminal of Neovim), then the sockets Neovim makes by itself in
-   `$XDG_RUNTIME_DIR` and `${TMPDIR:-/tmp}`, the newest first. The files go there with `nvim --server <address> --remote`.
+1. **The running Neovim.** Asked in this order: `$OPENINNVIM_SERVER` (an address you name, e.g. the one you start
+   Neovim with: `nvim --listen /tmp/main.sock`), `$NVIM` (set inside a terminal of Neovim), then the sockets Neovim
+   makes by itself in `$XDG_RUNTIME_DIR` and `${TMPDIR:-/tmp}`, the newest first. A named address is taken when Neovim
+   answers on it (`nvim --server <address> --remote-expr 1`); a socket found by itself only when a UI is attached too,
+   so a headless job of a plugin or a test run does not swallow the file. Such a socket is given two seconds to answer
+   where there is a `timeout` program (Linux; not a plain macOS): a Neovim that is busy or waits at a prompt is passed
+   over. The files go there with `nvim --server <address> --remote`.
 2. **Else a new Neovim** in `$OPENINNVIM_TERMINAL` (a terminal that takes the command after `-e`), else in the first
    of `x-terminal-emulator`, kitty, alacritty, wezterm, foot, konsole, gnome-terminal, xfce4-terminal, xterm; on macOS
    without any of them in Terminal.app.
